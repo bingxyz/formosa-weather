@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+
+project_dir="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$project_dir"
+
+swift build
+binary_dir="$(swift build --show-bin-path)"
+app="$project_dir/build/Formosa Weather.app"
+mkdir -p "$app/Contents/MacOS"
+cp "$binary_dir/FormosaWeather" "$app/Contents/MacOS/FormosaWeather"
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh_TW</string>
+    <key>CFBundleDisplayName</key>
+    <string>Formosa Weather</string>
+    <key>CFBundleExecutable</key>
+    <string>FormosaWeather</string>
+    <key>CFBundleIdentifier</key>
+    <string>tw.formosa-weather.app</string>
+    <key>CFBundleName</key>
+    <string>Formosa Weather</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+plutil -lint "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify "$app"
+printf '%s\n' "$app"

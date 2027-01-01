@@ -1,0 +1,208 @@
+import CoreLocation
+import Foundation
+
+enum WeatherError: LocalizedError, Equatable {
+    case missingKey
+    case keychain
+    case keychainAccessRequired
+    case unauthorized
+    case rateLimited
+    case offline
+    case timeout
+    case http(Int)
+    case invalidResponse
+    case noObservation
+
+    var errorDescription: String? {
+        switch self {
+        case .missingKey: "請先設定中央氣象署 API Key。"
+        case .keychain: "無法存取 Keychain，請確認系統授權。"
+        case .keychainAccessRequired: "請授權 App 讀取鑰匙圈裡已儲存的 API Key。"
+        case .unauthorized: "API Key 未獲授權，請確認或更換金鑰。"
+        case .rateLimited: "中央氣象署已限制請求頻率，請稍後再試。"
+        case .offline: "無法連線至中央氣象署，請確認網路狀態。"
+        case .timeout: "中央氣象署回應逾時，請稍後再試。"
+        case .http(let status): "中央氣象署回傳 HTTP \(status)。"
+        case .invalidResponse: "無法讀取中央氣象署回應。"
+        case .noObservation: "大安區附近沒有可用的近期氣溫觀測。"
+        }
+    }
+
+    var permitsHourlyFallback: Bool {
+        switch self {
+        case .noObservation, .invalidResponse: true
+        case .http(let status): status == 404 || (500...599).contains(status)
+        default: false
+        }
+    }
+}
+
+struct CWAClient: Sendable {
+    private let session: URLSession
+
+    init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 25
+        session = URLSession(configuration: configuration, delegate: RejectRedirects(), delegateQueue: nil)
+    }
+
+    func observation(key: String) async throws -> Observation {
+        do {
+            return try await fetch(.tenMinute, key: key)
+        } catch let error as WeatherError where error.permitsHourlyFallback {
+            return try await fetch(.hourly, key: key)
+        }
+    }
+
+    private func fetch(_ dataset: ObservationDataset, key: String) async throws -> Observation {
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = "opendata.cwa.gov.tw"
+        url.path = "/api/v1/rest/datastore/\(dataset.rawValue)"
+        url.queryItems = [
+            URLQueryItem(name: "Authorization", value: key),
+            URLQueryItem(name: "format", value: "JSON")
+        ]
+        guard let endpoint = url.url else { throw WeatherError.invalidResponse }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(from: endpoint)
+        } catch let error as URLError where error.code == .timedOut {
+            throw WeatherError.timeout
+        } catch {
+            throw WeatherError.offline
+        }
+        guard let response = response as? HTTPURLResponse else { throw WeatherError.invalidResponse }
+        switch response.statusCode {
+        case 200: break
+        case 401, 403: throw WeatherError.unauthorized
+        case 429: throw WeatherError.rateLimited
+        default: throw WeatherError.http(response.statusCode)
+        }
+        return try Self.parse(data, dataset: dataset, now: .now)
+    }
+
+    static func parse(_ data: Data, dataset: ObservationDataset, now: Date) throws -> Observation {
+        guard let response = try? JSONDecoder().decode(ObservationResponse.self, from: data),
+              response.success == "true" else { throw WeatherError.invalidResponse }
+
+        let reference = CLLocation(latitude: Daan.latitude, longitude: Daan.longitude)
+        let clock = ISO8601DateFormatter()
+        let fractionalClock = ISO8601DateFormatter()
+        fractionalClock.formatOptions.insert(.withFractionalSeconds)
+
+        let observations = response.records.stations.compactMap { station -> Observation? in
+            guard let elements = station.elements,
+                  let temperature = elements.temperature?.value,
+                  let timestamp = station.time?.date,
+                  let date = clock.date(from: timestamp) ?? fractionalClock.date(from: timestamp),
+                  let name = station.name, !name.isEmpty,
+                  let id = station.id, !id.isEmpty,
+                  let coordinate = station.geo?.coordinates?.first(where: { $0.name == "WGS84" }),
+                  let latitude = coordinate.latitude?.value, (-90...90).contains(latitude),
+                  let longitude = coordinate.longitude?.value, (-180...180).contains(longitude)
+            else { return nil }
+
+            let distance = reference.distance(from: CLLocation(latitude: latitude, longitude: longitude))
+            guard distance <= Daan.maximumDistance else { return nil }
+
+            let weather = elements.weather?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let observation = Observation(
+                stationID: id, stationName: name, date: date, distance: distance,
+                temperature: temperature, weather: weather.flatMap { ["", "-99", "X", "-"].contains($0) ? nil : $0 },
+                humidity: elements.humidity?.value.flatMap { (0...100).contains($0) ? $0 : nil },
+                windSpeed: elements.windSpeed?.value.flatMap { $0 >= 0 ? $0 : nil },
+                dataset: dataset
+            )
+            return observation.isFresh(at: now) ? observation : nil
+        }
+        guard let closest = observations.min(by: {
+            if $0.distance != $1.distance { return $0.distance < $1.distance }
+            if $0.date != $1.date { return $0.date > $1.date }
+            return $0.stationID < $1.stationID
+        }) else { throw WeatherError.noObservation }
+        return closest
+    }
+}
+
+private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
+private struct ObservationResponse: Decodable {
+    let success: String
+    let records: Records
+
+    struct Records: Decodable {
+        let stations: [Station]
+        enum CodingKeys: String, CodingKey { case stations = "Station" }
+    }
+
+    struct Station: Decodable {
+        let id: String?
+        let name: String?
+        let time: Time?
+        let geo: Geography?
+        let elements: Elements?
+
+        enum CodingKeys: String, CodingKey {
+            case id = "StationId", name = "StationName", time = "ObsTime"
+            case geo = "GeoInfo", elements = "WeatherElement"
+        }
+    }
+
+    struct Time: Decodable {
+        let date: String?
+        enum CodingKeys: String, CodingKey { case date = "DateTime" }
+    }
+
+    struct Geography: Decodable {
+        let coordinates: [Coordinate]?
+        enum CodingKeys: String, CodingKey { case coordinates = "Coordinates" }
+    }
+
+    struct Coordinate: Decodable {
+        let name: String?
+        let latitude: FieldNumber?
+        let longitude: FieldNumber?
+
+        enum CodingKeys: String, CodingKey {
+            case name = "CoordinateName", latitude = "StationLatitude", longitude = "StationLongitude"
+        }
+    }
+
+    struct Elements: Decodable {
+        let temperature: FieldNumber?
+        let weather: String?
+        let humidity: FieldNumber?
+        let windSpeed: FieldNumber?
+
+        enum CodingKeys: String, CodingKey {
+            case temperature = "AirTemperature", weather = "Weather"
+            case humidity = "RelativeHumidity", windSpeed = "WindSpeed"
+        }
+    }
+}
+
+private struct FieldNumber: Decodable {
+    let value: Double?
+
+    init(from decoder: Decoder) throws {
+        let field = try decoder.singleValueContainer()
+        let number = (try? field.decode(Double.self))
+            ?? (try? field.decode(String.self)).flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        value = number.flatMap { $0.isFinite && $0 != -99 ? $0 : nil }
+    }
+}
