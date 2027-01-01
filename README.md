@@ -5,8 +5,15 @@
 <h1 align="center">Formosa Weather</h1>
 
 <p align="center">
-  專為台灣設計的原生 macOS 選單列天氣 App。<br/>
-  直接串接中央氣象署（CWA）開放資料，自備 API Key，無後端、無廣告、無遙測。
+  專為台灣設計的原生 macOS 選單列天氣 App 🇹🇼<br/>
+  直接串接中央氣象署（CWA）開放資料 · 自備 API Key · 無後端、無廣告、無遙測
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-13%2B-007AFF?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
+  <img src="https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6" />
+  <a href="https://github.com/bingxyz/formosa-weather/releases"><img src="https://img.shields.io/github/v/release/bingxyz/formosa-weather?style=flat-square&label=Release" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-34C759?style=flat-square" alt="MIT License" /></a>
 </p>
 
 <p align="center">
@@ -14,14 +21,14 @@
   <img src="docs/images/settings.png" alt="設定視窗" width="52%" valign="top" />
 </p>
 
-## 特色
+## ✨ 特色
 
-- **選單列原生體驗**：左鍵開天氣面板、右鍵快速操作；支援圖示配色（預設／彩色）、自訂文字顏色與登入時啟動。
-- **測站實測與預報分離**：上方永遠顯示附近測站實測（含站名、距離與觀測時間），下方呈現短期氣溫與 3 小時降雨趨勢。
-- **七日預報互動選日**：點選任一天直接在下方切換該日預報，不重新呼叫 API；前 3 日顯示當日趨勢圖，第 4–7 日依原始 12 小時時段顯示。
-- **全台 368 鄉鎮市區＋本機離線定位**：內建全台地區清單與行政區界線，定位完全在裝置端比對，不外傳座標。
+- 🌤️ **選單列原生體驗**：左鍵開天氣面板、右鍵快速操作；支援圖示配色（預設／彩色）、自訂文字顏色與登入時啟動。
+- 📊 **測站實測與預報分離**：上方永遠顯示附近測站實測（含站名、距離與觀測時間），下方呈現短期氣溫與 3 小時降雨趨勢。
+- 📅 **七日預報互動選日**：點選任一天直接在下方切換該日預報，不重新呼叫 API；前 3 日顯示當日趨勢圖，第 4–7 日依原始 12 小時時段顯示。
+- 🗺️ **全台 368 鄉鎮市區＋本機離線定位**：內建全台地區清單與行政區界線，定位完全在裝置端比對，不外傳座標。
 
-## 安裝與使用
+## 📦 安裝與使用
 
 需求：**macOS 13 以上**（預編譯版為 Apple Silicon）。
 
@@ -39,27 +46,28 @@
 open "build/Formosa Weather.app"
 ```
 
-### 設定中央氣象署 API Key
+### 🔑 設定中央氣象署 API Key
 
 1. 至 [中央氣象署氣象資料開放平臺](https://opendata.cwa.gov.tw/) 免費申請授權碼（API Key）。
 2. 在選單列圖示點右鍵選「設定…」（或按 `⌘,`），於「氣象資料」輸入並儲存。
 
+> [!NOTE]
 > **更新提醒**：由於未具備 Apple Team ID 簽章，更新版本後首次啟動可能需要重新授權讀取鑰匙圈中的 API Key 一次。
 
-## 隱私與資料來源
+## 🔒 隱私與資料來源
 
 - **隱私**：API Key 僅存於本機 macOS 鑰匙圈，僅以 HTTPS 傳給中央氣象署；定位座標只用於本次執行的本機選站，不傳送至任何第三方伺服器。
 - **氣象資料**：[中央氣象署開放資料平臺](https://opendata.cwa.gov.tw/)（`O-A0003-001`、`O-A0001-001`、`F-D0047-*`）。
 - **行政區與界線圖資**：[中央氣象署 368 鄉鎮資料集](https://data.gov.tw/dataset/9309)、[內政部國土測繪中心鄉鎮市區界線](https://data.gov.tw/dataset/7441)（皆依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用）。
 
 <details>
-<summary>開發者資訊（本機簽章與技術文件）</summary>
+<summary>🛠️ 開發者資訊（本機簽章與技術文件）</summary>
 
 - `build-app.sh` 預設使用臨時（ad-hoc）簽章；可用 `git config --local formosa.codesignIdentity '<身分雜湊>'` 或 `FORMOSA_CODESIGN_IDENTITY` 指定本機簽章身分。
 - 詳細需求與資料架構見 [MVP 功能與驗收](docs/mvp.md) 與 [氣象資料架構](docs/architecture.md)。
 
 </details>
 
-## 授權
+## 📄 授權
 
 程式碼採用 [MIT License](LICENSE) 授權；隨附之政府開放資料依其原始開放授權條款使用。
