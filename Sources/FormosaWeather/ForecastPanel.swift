@@ -1,3 +1,4 @@
+import AppKit
 import Charts
 import SwiftUI
 
@@ -378,6 +379,11 @@ struct ForecastPanel: View {
             }
         }
         .frame(height: Self.chartHeight)
+        .onChange(of: hoveredPoint?.date) { newDate in
+            if newDate != nil {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
+        }
         .accessibilityLabel(accessibilityTitle)
     }
 
