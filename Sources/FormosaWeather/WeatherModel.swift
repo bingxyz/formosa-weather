@@ -5,8 +5,13 @@ import OSLog
 
 @MainActor
 final class WeatherModel: ObservableObject {
-    @Published private(set) var region = UserDefaults.standard.string(forKey: "selectedDistrict")
-        .flatMap(RegionCatalog.region(id:)) ?? .daan
+    @Published private(set) var selection = WeatherSelection(
+        region: UserDefaults.standard.string(forKey: "selectedDistrict")
+            .flatMap(RegionCatalog.region(id:)) ?? .daan
+    )
+    var region: WeatherRegion { selection.region }
+    var usesCurrentLocation: Bool { selection.location != nil }
+    let locationRequest = CurrentLocationRequest()
     @Published private(set) var observation: Observation?
     @Published private(set) var forecast: ShortForecast?
     @Published private(set) var forecastError: WeatherError?
@@ -54,12 +59,20 @@ final class WeatherModel: ObservableObject {
         }
     }
 
-    func selectRegion(_ selection: WeatherRegion) {
-        guard selection != region else { return }
-        region = selection
-        UserDefaults.standard.set(selection.id, forKey: "selectedDistrict")
+    func selectRegion(_ region: WeatherRegion) {
+        UserDefaults.standard.set(region.id, forKey: "selectedDistrict")
+        select(WeatherSelection(region: region))
+    }
+
+    func selectCurrentLocation(_ region: WeatherRegion, point: GeoPoint) {
+        select(WeatherSelection(region: region, location: point))
+    }
+
+    private func select(_ next: WeatherSelection) {
+        guard next != selection else { return }
+        selection = next
         observation = nil
-        setDisplayedForecast(forecastCache[selection.id])
+        setDisplayedForecast(forecastCache[next.region.id])
         if apiKey != nil {
             lastAttempt = nil
             if rateLimitUntil.map({ $0 <= .now }) ?? true {
@@ -145,11 +158,11 @@ final class WeatherModel: ObservableObject {
     private func fetchWeather(using key: String, bypassObservationCache: Bool = false) async {
         var bypassCache = bypassObservationCache
         while true {
-            let target = region
-            async let forecastUpdate: Void = updateForecast(using: key, for: target)
+            let target = selection
+            async let forecastUpdate: Void = updateForecast(using: key, for: target.region)
             await fetchObservation(using: key, for: target, bypassCache: bypassCache)
             await forecastUpdate
-            guard target != region, apiKey != nil, rateLimitUntil.map({ $0 <= .now }) ?? true else { return }
+            guard target != selection, apiKey != nil, rateLimitUntil.map({ $0 <= .now }) ?? true else { return }
             bypassCache = false
         }
     }
@@ -182,12 +195,14 @@ final class WeatherModel: ObservableObject {
         forecastError = entry?.error
     }
 
-    private func fetchObservation(using key: String, for target: WeatherRegion, bypassCache: Bool) async {
+    private func fetchObservation(using key: String, for target: WeatherSelection, bypassCache: Bool) async {
         scheduledRefresh?.cancel()
         lastAttempt = .now
         do {
-            let latest = try await client.observation(key: key, region: target, bypassCache: bypassCache)
-            if target == region {
+            let latest = try await client.observation(
+                key: key, region: target.region, origin: target.location, bypassCache: bypassCache
+            )
+            if target == selection {
                 observation = latest
                 error = nil
                 logger.info("Loaded station \(latest.stationID, privacy: .public)")
@@ -195,7 +210,7 @@ final class WeatherModel: ObservableObject {
             rateLimitUntil = nil
             scheduleRefresh(after: 600)
         } catch let failure as WeatherError {
-            if target == region || failure == .unauthorized || failure == .rateLimited {
+            if target == selection || failure == .unauthorized || failure == .rateLimited {
                 error = failure
                 logger.info("\(failure.localizedDescription, privacy: .public)")
             }
@@ -209,7 +224,7 @@ final class WeatherModel: ObservableObject {
                 scheduleRefresh(after: 600)
             }
         } catch {
-            if target == region { self.error = .invalidResponse }
+            if target == selection { self.error = .invalidResponse }
             scheduleRefresh(after: 600)
         }
     }

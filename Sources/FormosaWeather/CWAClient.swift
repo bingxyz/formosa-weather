@@ -52,16 +52,16 @@ actor CWAClient {
         session = URLSession(configuration: configuration, delegate: RejectRedirects(), delegateQueue: nil)
     }
 
-    func observation(key: String, region: WeatherRegion, bypassCache: Bool = false) async throws -> Observation {
+    func observation(key: String, region: WeatherRegion, origin: GeoPoint? = nil, bypassCache: Bool = false) async throws -> Observation {
         do {
-            return try await fetch(.tenMinute, key: key, region: region, bypassCache: bypassCache)
+            return try await fetch(.tenMinute, key: key, region: region, origin: origin, bypassCache: bypassCache)
         } catch let error as WeatherError where error.permitsHourlyFallback {
-            return try await fetch(.hourly, key: key, region: region, bypassCache: bypassCache)
+            return try await fetch(.hourly, key: key, region: region, origin: origin, bypassCache: bypassCache)
         }
     }
 
     private func fetch(
-        _ dataset: ObservationDataset, key: String, region: WeatherRegion, bypassCache: Bool
+        _ dataset: ObservationDataset, key: String, region: WeatherRegion, origin: GeoPoint?, bypassCache: Bool
     ) async throws -> Observation {
         let now = Date.now
         let lifetime: TimeInterval = dataset == .tenMinute ? 600 : 3_600
@@ -73,7 +73,7 @@ actor CWAClient {
             data = try await responseData(dataset: dataset.rawValue, key: key)
             observationData[dataset] = (data, .now)
         }
-        return try Self.parse(data, dataset: dataset, now: .now, region: region)
+        return try Self.parse(data, dataset: dataset, now: .now, region: region, origin: origin)
     }
 
     func responseData(dataset: String, key: String, filters: [URLQueryItem] = []) async throws -> Data {
@@ -106,12 +106,13 @@ actor CWAClient {
     }
 
     static func parse(
-        _ data: Data, dataset: ObservationDataset, now: Date, region: WeatherRegion = .daan
+        _ data: Data, dataset: ObservationDataset, now: Date, region: WeatherRegion = .daan, origin: GeoPoint? = nil
     ) throws -> Observation {
         guard let response = try? JSONDecoder().decode(ObservationResponse.self, from: data),
               response.success == "true" else { throw WeatherError.invalidResponse }
 
-        let reference = CLLocation(latitude: region.latitude, longitude: region.longitude)
+        let point = origin ?? region.referencePoint
+        let reference = CLLocation(latitude: point.latitude, longitude: point.longitude)
         let clock = ISO8601DateFormatter()
         let fractionalClock = ISO8601DateFormatter()
         fractionalClock.formatOptions.insert(.withFractionalSeconds)

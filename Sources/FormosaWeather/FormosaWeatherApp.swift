@@ -55,7 +55,10 @@ private struct WeatherPanel: View {
             if editingKey {
                 keySettings
             } else if choosingRegion {
-                RegionPicker(region: model.region) { region in
+                RegionPicker(region: model.region, locationRequest: model.locationRequest) { region, point in
+                    model.selectCurrentLocation(region, point: point)
+                    choosingRegion = false
+                } onSelect: { region in
                     model.selectRegion(region)
                     choosingRegion = false
                 } onCancel: {
@@ -81,6 +84,11 @@ private struct WeatherPanel: View {
                     choosingRegion = true
                 } label: {
                     HStack(spacing: 4) {
+                        if model.usesCurrentLocation {
+                            Image(systemName: "location.fill")
+                                .font(.caption)
+                                .accessibilityHidden(true)
+                        }
                         Text(model.region.name)
                             .font(.headline)
                         Image(systemName: "chevron.down")
@@ -90,6 +98,7 @@ private struct WeatherPanel: View {
                 .buttonStyle(.plain)
                 .help("切換地區")
                 .accessibilityLabel("切換地區：\(model.region.name)")
+                .accessibilityValue(model.usesCurrentLocation ? "目前位置" : "手動選擇")
                 Spacer()
                 if model.isBusy {
                     ProgressView()
@@ -227,7 +236,8 @@ private struct WeatherPanel: View {
                 .font(.callout)
                 VStack(alignment: .leading, spacing: 3) {
                     let kilometers = (observation.distance / 1_000).formatted(.number.precision(.fractionLength(1)))
-                    Text("\(observation.stationName)站 · 距\(model.region.district)代表點 \(kilometers) 公里")
+                    let reference = model.usesCurrentLocation ? "目前位置" : "\(model.region.district)代表點"
+                    Text("\(observation.stationName)站 · 距\(reference) \(kilometers) 公里")
                     Text("觀測於 \(observationTime(observation.date))")
                 }
                 .font(.caption)

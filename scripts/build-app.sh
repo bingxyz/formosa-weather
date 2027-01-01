@@ -33,6 +33,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
+    <key>NSLocationUsageDescription</key>
+    <string>使用目前位置，在這台 Mac 上判斷鄉鎮市區並選擇附近的氣象觀測站。</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>使用目前位置，在這台 Mac 上判斷鄉鎮市區並選擇附近的氣象觀測站。</string>
     <key>LSUIElement</key>
     <true/>
 </dict>

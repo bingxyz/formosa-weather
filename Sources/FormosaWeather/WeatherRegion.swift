@@ -1,5 +1,15 @@
 import Foundation
 
+struct GeoPoint: Equatable, Sendable {
+    let latitude: Double
+    let longitude: Double
+}
+
+struct WeatherSelection: Equatable, Sendable {
+    let region: WeatherRegion
+    var location: GeoPoint? = nil
+}
+
 struct WeatherRegion: Equatable, Identifiable, Sendable {
     let id: String
     let county: String
@@ -9,6 +19,7 @@ struct WeatherRegion: Equatable, Identifiable, Sendable {
     let dataset: String
 
     var name: String { county + district }
+    var referencePoint: GeoPoint { GeoPoint(latitude: latitude, longitude: longitude) }
 
     static let daan = WeatherRegion(
         id: "63000030", county: "臺北市", district: "大安區",
@@ -40,10 +51,12 @@ struct WeatherCounty: Decodable, Identifiable, Sendable {
 }
 
 enum RegionCatalog {
+    static let resources: Bundle = Bundle.main.url(
+        forResource: "FormosaWeather_FormosaWeather", withExtension: "bundle"
+    ).flatMap(Bundle.init(url:)) ?? .module
+
     static let counties: [WeatherCounty] = {
-        let bundled = Bundle.main.url(forResource: "FormosaWeather_FormosaWeather", withExtension: "bundle")
-            .flatMap(Bundle.init(url:))
-        guard let url = (bundled ?? .module).url(forResource: "districts", withExtension: "json"),
+        guard let url = resources.url(forResource: "districts", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let counties = try? JSONDecoder().decode([WeatherCounty].self, from: data)
         else { return [] }
