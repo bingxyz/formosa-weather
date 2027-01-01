@@ -14,7 +14,11 @@ final class MenuBarLabelImage {
         }
 
         let baseConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        let measureSymbolName = symbol == Self.cloudQuestionmarkSymbol ? "cloud" : symbol
+        let measureSymbolName: String? = switch symbol {
+        case Self.cloudQuestionmarkSymbol: "cloud"
+        case WeatherSymbol.cloudy: "cloud.fill"
+        default: symbol
+        }
         let measureIcon = measureSymbolName.flatMap {
             NSImage(systemSymbolName: $0, accessibilityDescription: nil)?
                 .withSymbolConfiguration(baseConfig)
@@ -24,7 +28,10 @@ final class MenuBarLabelImage {
             NSAttributedString(string: $0, attributes: [.font: font])
         }
 
-        let iconSize = measureIcon?.size ?? .zero
+        let baseIconSize = measureIcon?.size ?? .zero
+        let iconSize = symbol == WeatherSymbol.cloudy
+            ? NSSize(width: ceil(baseIconSize.width * 1.12), height: ceil(baseIconSize.height * 1.08))
+            : baseIconSize
         let captionSize = measureCaption?.size() ?? .zero
         let spacing: CGFloat = measureIcon != nil && captionSize.width > 0 ? 5 : 0
         let size = NSSize(
@@ -34,25 +41,19 @@ final class MenuBarLabelImage {
 
         let result = NSImage(size: size, flipped: false) { _ in
             if let symbol {
+                let iconRect = NSRect(
+                    x: 0,
+                    y: (size.height - iconSize.height) / 2,
+                    width: iconSize.width,
+                    height: iconSize.height
+                )
                 if symbol == Self.cloudQuestionmarkSymbol {
-                    Self.drawCloudQuestionmark(
-                        in: NSRect(
-                            x: 0,
-                            y: (size.height - iconSize.height) / 2,
-                            width: iconSize.width,
-                            height: iconSize.height
-                        ),
-                        base: baseConfig,
-                        style: style
-                    )
+                    Self.drawCloudQuestionmark(in: iconRect, base: baseConfig, style: style)
+                } else if symbol == WeatherSymbol.cloudy {
+                    Self.drawDualCloud(in: iconRect, pointSize: 14, style: style)
                 } else {
                     let configuredIcon = Self.configuredSymbol(name: symbol, base: baseConfig, style: style)
-                    configuredIcon?.draw(in: NSRect(
-                        x: 0,
-                        y: (size.height - iconSize.height) / 2,
-                        width: iconSize.width,
-                        height: iconSize.height
-                    ))
+                    configuredIcon?.draw(in: iconRect)
                 }
             }
             if let temperature {
@@ -118,27 +119,89 @@ final class MenuBarLabelImage {
         }
     }
 
+    private static func drawDualCloud(in rect: NSRect, pointSize: CGFloat, style: MenuBarColorStyle) {
+        let (backColor, frontColor): (NSColor, NSColor) = switch style.iconMode {
+        case .system:
+            style.usesTemplateImage
+                ? (NSColor.black.withAlphaComponent(0.45), .black)
+                : (NSColor.labelColor.withAlphaComponent(0.45), .labelColor)
+        case .colorful:
+            (cloudDeepColor, cloudLightColor)
+        }
+
+        let backConfig = NSImage.SymbolConfiguration(pointSize: pointSize * 0.78, weight: .medium)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [backColor]))
+        let frontConfig = NSImage.SymbolConfiguration(pointSize: pointSize * 0.88, weight: .medium)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [frontColor]))
+
+        if let back = NSImage(systemSymbolName: "cloud.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(backConfig) {
+            let s = back.size
+            let r = NSRect(
+                x: rect.midX - s.width / 2 + pointSize * 0.20,
+                y: rect.midY - s.height / 2 + pointSize * 0.14,
+                width: s.width,
+                height: s.height
+            )
+            back.draw(in: r)
+        }
+        if let front = NSImage(systemSymbolName: "cloud.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(frontConfig) {
+            let s = front.size
+            let r = NSRect(
+                x: rect.midX - s.width / 2 - pointSize * 0.14,
+                y: rect.midY - s.height / 2 - pointSize * 0.08,
+                width: s.width,
+                height: s.height
+            )
+            front.draw(in: r)
+        }
+    }
+
+    private static let cloudLightColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.68, green: 0.82, blue: 0.96, alpha: 1.0)
+            : NSColor(srgbRed: 0.32, green: 0.50, blue: 0.70, alpha: 1.0)
+    }
+
+    private static let cloudMidColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.58, green: 0.74, blue: 0.90, alpha: 1.0)
+            : NSColor(srgbRed: 0.26, green: 0.44, blue: 0.65, alpha: 1.0)
+    }
+
+    private static let cloudDeepColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.42, green: 0.57, blue: 0.74, alpha: 1.0)
+            : NSColor(srgbRed: 0.18, green: 0.33, blue: 0.52, alpha: 1.0)
+    }
+
+    private static let boltColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? .systemYellow
+            : NSColor(srgbRed: 0.82, green: 0.55, blue: 0.0, alpha: 1.0)
+    }
+
     private static func colorfulPalette(for symbolName: String) -> [NSColor] {
-        let cloudColor = NSColor(srgbRed: 0.58, green: 0.74, blue: 0.90, alpha: 1.0)
         switch symbolName {
         case "sun.max", "sun.max.fill":
             return [.systemOrange]
         case "cloud.sun", "cloud.sun.fill":
-            return [cloudColor, .systemOrange]
+            return [cloudMidColor, .systemOrange]
         case "cloud", "cloud.fill":
-            return [cloudColor]
+            return [cloudMidColor]
         case "cloud.rain", "cloud.rain.fill":
-            return [cloudColor, .systemBlue]
+            return [cloudMidColor, .systemBlue]
         case "cloud.bolt.rain", "cloud.bolt.rain.fill":
-            return [cloudColor, .systemYellow, .systemBlue]
+            return [cloudMidColor, boltColor, .systemBlue]
         case "cloud.snow", "cloud.snow.fill":
-            return [cloudColor, .systemCyan]
+            return [cloudMidColor, .systemCyan]
         case "cloud.fog", "cloud.fog.fill":
-            return [cloudColor, .systemTeal]
+            return [cloudMidColor, .systemTeal]
         case "clock":
             return [.systemOrange]
         default:
-            return [cloudColor]
+            return [cloudMidColor]
         }
     }
 }

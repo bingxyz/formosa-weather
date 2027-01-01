@@ -233,7 +233,7 @@ private struct WeatherPanel: View {
             let current = observation.isFresh(at: context.date) && model.error == nil
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .center, spacing: 10) {
-                    observationIcon(observation.symbol)
+                    WeatherSymbolImage(symbol: observation.symbol, size: 32)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(current ? "測站實測" : "上次實測 · 資料可能已過期")
@@ -277,27 +277,48 @@ private struct WeatherPanel: View {
         }
     }
 
-    @ViewBuilder
-    private func observationIcon(_ symbol: String) -> some View {
-        if symbol == WeatherSymbol.unknown {
-            ZStack {
-                Image(systemName: "cloud")
-                    .font(.system(size: 32))
-                Image(systemName: "questionmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .offset(y: 2.5)
-            }
-        } else {
-            Image(systemName: symbol)
-                .font(.system(size: 32))
-        }
-    }
-
     private func observationTime(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_TW")
         formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
         formatter.dateFormat = "M/d HH:mm"
         return formatter.string(from: date)
+    }
+}
+
+struct WeatherSymbolImage: View {
+    let symbol: String
+    let size: CGFloat
+    var weight: Font.Weight = .regular
+    var compactUnknown = false
+
+    var body: some View {
+        if symbol == WeatherSymbol.unknown {
+            if compactUnknown {
+                Image(systemName: "questionmark")
+                    .font(.system(size: size, weight: weight))
+            } else {
+                ZStack {
+                    Image(systemName: "cloud")
+                        .font(.system(size: size, weight: weight))
+                    Image(systemName: "questionmark")
+                        .font(.system(size: size * 0.42, weight: .bold))
+                        .offset(y: size * 0.08)
+                }
+            }
+        } else if symbol == WeatherSymbol.cloudy {
+            ZStack {
+                Image(systemName: "cloud.fill")
+                    .font(.system(size: size * 0.78, weight: weight))
+                    .opacity(0.45)
+                    .offset(x: size * 0.18, y: -size * 0.12)
+                Image(systemName: "cloud.fill")
+                    .font(.system(size: size * 0.88, weight: weight))
+                    .offset(x: -size * 0.12, y: size * 0.08)
+            }
+        } else {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: weight))
+        }
     }
 }

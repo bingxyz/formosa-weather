@@ -24,14 +24,21 @@ struct WeatherSettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Picker("文字顏色", selection: $model.menuBarTextColorMode) {
-                    ForEach(MenuBarTextColorMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+                LabeledContent("文字顏色") {
+                    HStack(spacing: 8) {
+                        Picker("文字顏色", selection: $model.menuBarTextColorMode) {
+                            ForEach(MenuBarTextColorMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                        if model.menuBarTextColorMode == .custom {
+                            ColorPicker("自訂文字顏色", selection: customColorBinding, supportsOpacity: false)
+                                .labelsHidden()
+                        }
                     }
-                }
-                .pickerStyle(.segmented)
-                if model.menuBarTextColorMode == .custom {
-                    ColorPicker("自定義文字顏色", selection: customColorBinding, supportsOpacity: false)
                 }
             }
 
@@ -107,16 +114,17 @@ struct WeatherSettingsView: View {
     private static let previewSamples: [PreviewSample] = [
         .init(label: "晴", symbol: "sun.max.fill", temperature: "28°"),
         .init(label: "多雲時晴", symbol: "cloud.sun.fill", temperature: "24°"),
-        .init(label: "多雲／陰", symbol: "cloud.fill", temperature: "18°"),
+        .init(label: "多雲", symbol: WeatherSymbol.cloudy, temperature: "21°"),
+        .init(label: "陰", symbol: "cloud.fill", temperature: "18°"),
         .init(label: "雨", symbol: "cloud.rain.fill", temperature: "16°"),
         .init(label: "雷雨", symbol: "cloud.bolt.rain.fill", temperature: "22°"),
         .init(label: "霧", symbol: "cloud.fog.fill", temperature: "15°"),
         .init(label: "雪", symbol: "cloud.snow.fill", temperature: "2°"),
-        .init(label: "無資料", symbol: WeatherSymbol.unknown, temperature: "20°")
+        .init(label: "天氣未知", symbol: WeatherSymbol.unknown, temperature: "20°")
     ]
 
     private var menuBarPreview: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
         return VStack(alignment: .leading, spacing: 6) {
             Text("選單列預覽")
                 .font(.caption)

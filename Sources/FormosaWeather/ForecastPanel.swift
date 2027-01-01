@@ -152,8 +152,7 @@ struct ForecastPanel: View {
         let hour = WeatherTime.calendar.component(.hour, from: period.start)
         let label = (6..<18).contains(hour) ? "白天" : (hour >= 18 ? "夜間" : "凌晨")
         let range = "\(WeatherTime.hour(period.start))–\(WeatherTime.hour(period.end))"
-        let rawSymbol = WeatherSymbol.name(for: period.weather)
-        let symbol = rawSymbol == WeatherSymbol.unknown ? "questionmark" : rawSymbol
+        let symbol = WeatherSymbol.name(for: period.weather)
         let temperatureText = periodTemperatureText(low: period.low, high: period.high)
         let rainText = period.rain.map { "\($0)%" } ?? "—"
 
@@ -167,8 +166,7 @@ struct ForecastPanel: View {
             }
             .frame(width: 72, alignment: .leading)
 
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
+            WeatherSymbolImage(symbol: symbol, size: 16, weight: .medium, compactUnknown: true)
                 .foregroundStyle(symbol == "sun.max" ? Color.orange : Color.secondary)
                 .frame(width: 22)
                 .accessibilityHidden(true)

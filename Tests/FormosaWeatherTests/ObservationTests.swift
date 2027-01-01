@@ -34,6 +34,17 @@ struct ObservationTests {
         }
     }
 
+    @Test func mapsWeatherDescriptionsToDistinctCloudyAndOvercastSymbols() {
+        #expect(WeatherSymbol.name(for: "晴") == "sun.max")
+        #expect(WeatherSymbol.name(for: "晴時多雲") == "cloud.sun")
+        #expect(WeatherSymbol.name(for: "多雲時晴") == "cloud.sun")
+        #expect(WeatherSymbol.name(for: "多雲") == WeatherSymbol.cloudy)
+        #expect(WeatherSymbol.name(for: "多雲時陰") == WeatherSymbol.cloudy)
+        #expect(WeatherSymbol.name(for: "陰") == "cloud")
+        #expect(WeatherSymbol.name(for: "陰時多雲") == "cloud")
+        #expect(WeatherSymbol.name(for: nil) == WeatherSymbol.unknown)
+    }
+
     private func parse(
         _ stations: [[String: Any]], dataset: ObservationDataset = .tenMinute
     ) throws -> Observation {

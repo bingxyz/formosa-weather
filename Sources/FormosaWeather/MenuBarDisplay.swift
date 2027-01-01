@@ -75,7 +75,7 @@ enum MenuBarTextColorMode: String, CaseIterable, Identifiable, Equatable, Sendab
     var title: String {
         switch self {
         case .system: "預設"
-        case .custom: "自定義"
+        case .custom: "自訂"
         }
     }
 

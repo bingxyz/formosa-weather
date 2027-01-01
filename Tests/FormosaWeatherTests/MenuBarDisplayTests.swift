@@ -77,5 +77,13 @@ struct MenuBarDisplayTests {
         )
         #expect(missingKeyImage.isTemplate)
         #expect(missingKeyImage.size.width > 0 && missingKeyImage.size.height > 0)
+
+        let dualCloudImage = renderer.image(
+            symbol: WeatherSymbol.cloudy,
+            temperature: "21°",
+            style: MenuBarColorStyle(iconMode: .colorful, textMode: .system, textColor: .defaultCustom)
+        )
+        #expect(!dualCloudImage.isTemplate)
+        #expect(dualCloudImage.size.width > 0 && dualCloudImage.size.height > 0)
     }
 }
