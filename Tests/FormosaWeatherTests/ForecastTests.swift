@@ -63,4 +63,33 @@ struct ForecastTests {
         #expect(WeatherTime.nextForecastRefresh(after: before) == atRefresh)
         #expect(WeatherTime.nextForecastRefresh(after: atRefresh) == nextRefresh)
     }
+
+    @Test func selectedDayConnectsThreeHourStepsAndLeavesPastOrOutOfRangeEmpty() throws {
+        let clock = ISO8601DateFormatter()
+        let today = try #require(clock.date(from: "2027-01-01T19:00:00+08:00"))
+        let tomorrow = try #require(clock.date(from: "2027-01-02T00:00:00+08:00"))
+        let dayFour = try #require(clock.date(from: "2027-01-04T00:00:00+08:00"))
+
+        let forecast = ShortForecast(
+            temperatures: [
+                .init(date: try #require(clock.date(from: "2027-01-01T20:00:00+08:00")), celsius: 14),
+                .init(date: try #require(clock.date(from: "2027-01-01T21:00:00+08:00")), celsius: 13),
+                .init(date: try #require(clock.date(from: "2027-01-02T00:00:00+08:00")), celsius: 12),
+                .init(date: try #require(clock.date(from: "2027-01-02T03:00:00+08:00")), celsius: 11),
+                .init(date: try #require(clock.date(from: "2027-01-02T06:00:00+08:00")), celsius: nil),
+                .init(date: try #require(clock.date(from: "2027-01-02T09:00:00+08:00")), celsius: 15),
+                .init(date: try #require(clock.date(from: "2027-01-02T12:00:00+08:00")), celsius: 18)
+            ],
+            rain: []
+        )
+
+        let todaySegments = forecast.dayTemperatureSegments(for: today)
+        #expect(todaySegments.map { $0.compactMap(\.celsius) } == [[14, 13, 12]])
+
+        let tomorrowSegments = forecast.dayTemperatureSegments(for: tomorrow)
+        #expect(tomorrowSegments.map { $0.compactMap(\.celsius) } == [[12, 11], [15, 18]])
+
+        #expect(forecast.hasCoverage(on: tomorrow))
+        #expect(!forecast.hasCoverage(on: dayFour))
+    }
 }

@@ -6,19 +6,23 @@ struct DailyForecast: Identifiable, Sendable {
     var low: Double? = nil
     var weather: String? = nil
     var peakRain: Int? = nil
+    var periods: [WeeklyForecast.Period] = []
 
     var id: Date { date }
     var hasCoverage: Bool { high != nil || low != nil || weather != nil || peakRain != nil }
 }
 
 struct WeeklyForecast: Sendable {
-    struct Period: Sendable {
+    struct Period: Identifiable, Sendable {
         let start: Date
         let end: Date
         var high: Double? = nil
         var low: Double? = nil
         var weather: String? = nil
         var rain: Int? = nil
+
+        var id: Date { start }
+        var hasCoverage: Bool { high != nil || low != nil || weather != nil || rain != nil }
     }
 
     let daily: [Date: DailyForecast]
@@ -34,7 +38,7 @@ struct WeeklyForecast: Sendable {
             let (date, candidates) = entry
             guard let next = calendar.date(byAdding: .day, value: 1, to: date) else { return }
             let dayEnd = next.addingTimeInterval(6 * 3_600)
-            let valid = candidates.filter { $0.end <= dayEnd }.sorted { $0.start < $1.start }
+            let valid = candidates.filter { $0.end <= dayEnd && $0.hasCoverage }.sorted { $0.start < $1.start }
             let weather = valid.first {
                 (6..<18).contains(calendar.component(.hour, from: $0.start)) && $0.weather != nil
             }?.weather ?? valid.lazy.compactMap(\.weather).first
@@ -43,10 +47,15 @@ struct WeeklyForecast: Sendable {
                 high: valid.compactMap(\.high).max(),
                 low: valid.compactMap(\.low).min(),
                 weather: weather,
-                peakRain: valid.compactMap(\.rain).max()
+                peakRain: valid.compactMap(\.rain).max(),
+                periods: valid
             )
             if day.hasCoverage { days[date] = day }
         }
+    }
+
+    func day(for date: Date) -> DailyForecast? {
+        daily[WeatherTime.calendar.startOfDay(for: date)]
     }
 
     func days(startingAt now: Date) -> [DailyForecast] {

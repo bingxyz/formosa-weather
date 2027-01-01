@@ -4,6 +4,8 @@ struct WeeklyForecastPanel: View {
     let forecast: WeeklyForecast?
     let error: WeatherError?
     let isLoading: Bool
+    @Binding var selectedDate: Date?
+    @State private var hoveredDate: Date?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -16,13 +18,15 @@ struct WeeklyForecastPanel: View {
                     HStack(spacing: 2) {
                         ForEach(days) { day in
                             let today = WeatherTime.calendar.isDate(day.date, inSameDayAs: context.date)
-                            dayColumn(day, bounds: bounds, today: today)
+                            let isSelected = selectedDate.map { WeatherTime.calendar.isDate($0, inSameDayAs: day.date) } ?? false
+                            dayColumn(day, bounds: bounds, today: today, isSelected: isSelected)
                         }
                     }
-                    Text("降雨機率為各日有資料的 12 小時時段最高值")
+                    Text("降雨機率為每日 12 小時時段最大值")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .help("依中央氣象署逐 12 小時預報，取當日 06:00 至翌日 06:00 有資料時段的最高降雨機率；部分時段可能缺少官方資料。")
                 } else if error == nil {
                     Text(isLoading ? "正在載入七日預報…" : "目前無七日預報")
                         .font(.callout)
@@ -37,41 +41,72 @@ struct WeeklyForecastPanel: View {
         }
     }
 
-    private func dayColumn(_ day: DailyForecast, bounds: ClosedRange<Double>, today: Bool) -> some View {
-        let calendar = WeatherTime.calendar
-        let weekday = today ? "今天" : "週" + ["日", "一", "二", "三", "四", "五", "六"][calendar.component(.weekday, from: day.date) - 1]
-        let date = "\(calendar.component(.month, from: day.date))/\(calendar.component(.day, from: day.date))"
+    private func dayColumn(
+        _ day: DailyForecast, bounds: ClosedRange<Double>, today: Bool, isSelected: Bool
+    ) -> some View {
+        let weekday = today ? "今天" : WeatherTime.weekdayName(for: day.date)
+        let date = WeatherTime.monthDay(for: day.date)
         let high = degrees(day.high)
         let low = degrees(day.low)
         let rain = day.peakRain.map { "\($0)%" } ?? "—"
         let symbol = day.weather == nil ? "questionmark" : WeatherSymbol.name(for: day.weather)
+        let isHovered = hoveredDate == day.date
 
-        return VStack(spacing: 3) {
-            Text(weekday).font(.caption2.weight(.semibold))
-            Text(date)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(symbol == "sun.max" ? Color.orange : Color.secondary)
-                .frame(height: 16)
-            Text(rain)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(day.peakRain == nil ? Color.secondary : Color.blue)
-            temperatureBar(day, bounds: bounds)
+        return Button {
+            selectedDate = isSelected ? nil : day.date
+        } label: {
+            VStack(spacing: 3) {
+                Text(weekday)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                Text(date)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(Color.secondary)
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(symbol == "sun.max" ? Color.orange : Color.secondary)
+                    .frame(height: 16)
+                Text(rain)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(day.peakRain == nil ? Color.secondary : Color.blue)
+                temperatureBar(day, bounds: bounds)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(dayBackground(isSelected: isSelected, today: today, isHovered: isHovered))
+            }
+            .overlay {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Color.accentColor.opacity(0.75), lineWidth: 1)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 5)
-        .background {
-            if today { RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.055)) }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            if hovering {
+                hoveredDate = day.date
+            } else if hoveredDate == day.date {
+                hoveredDate = nil
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(weekday) \(date)")
         .accessibilityValue(
             "\(day.weather ?? "天氣現象無資料")，最高 \(high)，最低 \(low)，12 小時時段最高降雨機率 \(rain)"
         )
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func dayBackground(isSelected: Bool, today: Bool, isHovered: Bool) -> Color {
+        if isSelected { return Color.accentColor.opacity(isHovered ? 0.18 : 0.14) }
+        if today { return Color.primary.opacity(isHovered ? 0.10 : 0.055) }
+        return isHovered ? Color.primary.opacity(0.07) : .clear
     }
 
     private func temperatureBar(_ day: DailyForecast, bounds: ClosedRange<Double>) -> some View {

@@ -84,15 +84,18 @@ private struct WeatherPanel: View {
     let openSettings: () -> Void
     let openAbout: () -> Void
     @State private var choosingRegion = false
+    @State private var selectedForecastDate: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if choosingRegion {
                 RegionPicker(region: model.region, locationRequest: model.locationRequest) { region, point in
                     model.selectCurrentLocation(region, point: point)
+                    selectedForecastDate = nil
                     choosingRegion = false
                 } onSelect: { region in
                     model.selectRegion(region)
+                    selectedForecastDate = nil
                     choosingRegion = false
                 } onCancel: {
                     choosingRegion = false
@@ -180,9 +183,20 @@ private struct WeatherPanel: View {
 
             if model.hasKey && model.error != .keychainAccessRequired {
                 Divider()
-                ForecastPanel(forecast: model.forecast, error: model.forecastError, isLoading: model.isBusy)
+                WeeklyForecastPanel(
+                    forecast: model.weeklyForecast,
+                    error: model.weeklyForecastError,
+                    isLoading: model.isBusy,
+                    selectedDate: $selectedForecastDate
+                )
                 Divider()
-                WeeklyForecastPanel(forecast: model.weeklyForecast, error: model.weeklyForecastError, isLoading: model.isBusy)
+                ForecastPanel(
+                    forecast: model.forecast,
+                    weeklyForecast: model.weeklyForecast,
+                    error: model.forecastError,
+                    isLoading: model.isBusy,
+                    selectedDate: $selectedForecastDate
+                )
             }
 
             if let error = model.error {

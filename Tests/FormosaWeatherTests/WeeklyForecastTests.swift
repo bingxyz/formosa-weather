@@ -40,6 +40,9 @@ struct WeeklyForecastTests {
         #expect(displayed[0].peakRain == nil)
         #expect(displayed[1].high == 20 && displayed[1].low == 14 && displayed[1].weather == "晴")
         #expect(displayed[1].peakRain == 60)
+        #expect(displayed[1].periods.count == 2)
+        #expect(displayed[1].periods.map(\.weather) == ["晴", "短暫雨"])
+        #expect(forecast.day(for: displayed[1].date)?.periods.map(\.rain) == [0, 60])
         #expect(!displayed[2].hasCoverage)
         #expect(throws: WeatherError.noForecast) {
             try CWAClient.parseWeeklyForecast(data, geocode: "63000031")

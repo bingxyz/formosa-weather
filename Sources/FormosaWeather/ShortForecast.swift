@@ -21,11 +21,13 @@ struct ShortForecast: Sendable {
         rain.filter { $0.end > start && $0.start < end }
     }
 
-    func temperatureSegments(from start: Date, through end: Date) -> [[ForecastTemperature]] {
+    func temperatureSegments(
+        from start: Date, through end: Date, maxGap: TimeInterval = 3_601
+    ) -> [[ForecastTemperature]] {
         var segments: [[ForecastTemperature]] = []
         var segment: [ForecastTemperature] = []
         for point in temperatures where (start...end).contains(point.date) {
-            if point.celsius == nil || segment.last.map({ point.date.timeIntervalSince($0.date) > 3_601 }) == true {
+            if point.celsius == nil || segment.last.map({ point.date.timeIntervalSince($0.date) > maxGap }) == true {
                 if !segment.isEmpty { segments.append(segment) }
                 segment = []
             }
@@ -33,6 +35,22 @@ struct ShortForecast: Sendable {
         }
         if !segment.isEmpty { segments.append(segment) }
         return segments
+    }
+
+    func dayTemperatureSegments(for date: Date) -> [[ForecastTemperature]] {
+        guard let interval = WeatherTime.dayInterval(for: date) else { return [] }
+        // CWA short forecasts transition from 1-hour steps to 3-hour steps on day 2–3.
+        // Allow up to 3-hour spacing between valid consecutive entries while still breaking on missing values or larger gaps.
+        return temperatureSegments(from: interval.start, through: interval.end, maxGap: 10_801)
+    }
+
+    func dayRainIntervals(for date: Date) -> [RainProbability] {
+        guard let interval = WeatherTime.dayInterval(for: date) else { return [] }
+        return rainIntervals(from: interval.start, through: interval.end)
+    }
+
+    func hasCoverage(on date: Date) -> Bool {
+        !dayTemperatureSegments(for: date).isEmpty || !dayRainIntervals(for: date).isEmpty
     }
 }
 
@@ -43,6 +61,24 @@ enum WeatherTime {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return calendar
+    }
+
+    static func dayInterval(for date: Date) -> DateInterval? {
+        let start = calendar.startOfDay(for: date)
+        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
+        return DateInterval(start: start, end: end)
+    }
+
+    static func weekdayName(for date: Date) -> String {
+        "週" + ["日", "一", "二", "三", "四", "五", "六"][calendar.component(.weekday, from: date) - 1]
+    }
+
+    static func shortWeekdayChar(for date: Date) -> String {
+        ["日", "一", "二", "三", "四", "五", "六"][calendar.component(.weekday, from: date) - 1]
+    }
+
+    static func monthDay(for date: Date) -> String {
+        "\(calendar.component(.month, from: date))/\(calendar.component(.day, from: date))"
     }
 
     static func nextForecastRefresh(after date: Date) -> Date {
