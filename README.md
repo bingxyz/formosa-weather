@@ -2,6 +2,13 @@
 
 給台灣使用者的原生 macOS 選單列天氣 App。使用 Swift、SwiftUI 與 AppKit 從零打造，直接串接中央氣象署（CWA）開放資料，由使用者自備 API Key（BYOK）。無後端伺服器、無額外帳號、無廣告，也無任何遙測。
 
+## 畫面預覽
+
+<p align="center">
+  <img src="docs/images/weather-panel.png" alt="天氣面板" width="44%" valign="top" />
+  <img src="docs/images/settings.png" alt="設定視窗" width="52%" valign="top" />
+</p>
+
 ## 功能特色
 
 - **選單列即時天氣**：
