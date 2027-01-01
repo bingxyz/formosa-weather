@@ -7,6 +7,8 @@ cd "$project_dir"
 swift build
 binary_dir="$(swift build --show-bin-path)"
 app="$project_dir/build/Formosa Weather.app"
+signing_identity="${FORMOSA_CODESIGN_IDENTITY:-$(git config --local --get formosa.codesignIdentity 2>/dev/null || true)}"
+signing_identity="${signing_identity:--}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary_dir/FormosaWeather" "$app/Contents/MacOS/FormosaWeather"
 cp -R "$binary_dir/FormosaWeather_FormosaWeather.bundle" "$app/Contents/Resources/"
@@ -43,6 +45,6 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
-codesign --force --sign - "$app"
+codesign --force --timestamp=none --sign "$signing_identity" "$app"
 codesign --verify "$app"
 printf '%s\n' "$app"

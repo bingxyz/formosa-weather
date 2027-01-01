@@ -20,4 +20,12 @@ open "build/Formosa Weather.app"
 
 氣象資料來自中央氣象署的 10 分鐘綜觀與逐時觀測。App 以所選鄉鎮市區的預報代表點挑選附近的有效測站，面板標示實際測站與觀測時間。API Key 長期儲存在本機鑰匙圈。App 執行期間在記憶體重用已取得的金鑰，僅用 HTTPS 送至中央氣象署。每次更新天氣只使用記憶體中的金鑰。
 
-定位座標只在本次 App 執行期間用於選站，CWA 請求只包含所需的鄉鎮名稱。重新開啟 App 時會保留上次的地區。若上次使用目前位置且定位權限仍有效，App 會在啟動時再定位一次；定位失敗時留在上次辨識的行政區。本機建置使用臨時簽章；開機啟動、發布簽章與公證仍待實作。 [資料架構](docs/architecture.md) · [MVP 功能與驗收](docs/mvp.md)
+定位座標只在本次 App 執行期間用於選站，CWA 請求只包含所需的鄉鎮名稱。重新開啟 App 時會保留上次的地區。若上次使用目前位置且定位權限仍有效，App 會在啟動時再定位一次；定位失敗時留在上次辨識的行政區。開機啟動、發布簽章與公證仍待實作。 [資料架構](docs/architecture.md) · [MVP 功能與驗收](docs/mvp.md)
+
+## 本機簽章
+
+`build-app.sh` 預設使用臨時簽章。若這台 Mac 已有可用的固定程式碼簽章身分，可用 `git config --local formosa.codesignIdentity '<身分雜湊>'` 指定，或用 `FORMOSA_CODESIGN_IDENTITY` 為單次建置覆寫。簽章私鑰留在本機鑰匙圈，Git 不追蹤這個設定。第一次切換簽章身分時，macOS 可能要求授權讀取已儲存的 API Key。
+
+macOS 26.5.1 的本機測試中，同一張自簽憑證可讓不同版本通過簽章驗證並保持相同的指定需求，但登入鑰匙圈對缺少 Apple Team ID 的版本仍以執行檔雜湊比對存取權限。自簽更新後仍可能需要從齒輪選單重新授權讀取 API Key。
+
+若日後透過 GitHub Releases 提供其他人安裝，發布版需另用 Developer ID 進行簽章和公證。 [Apple 的 macOS 發布簽章說明](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/)
