@@ -83,7 +83,9 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             || model.error == .unauthorized
         let fallbackSymbol = needsKey ? MenuBarLabelImage.cloudQuestionmarkSymbol : "cloud"
         let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? fallbackSymbol
-        let temperature = observation.map { "\($0.temperature.formatted(.number.precision(.fractionLength(0))))°" }
+        let temperature = observation.map {
+            MenuBarDisplay.formatTemperature($0.temperature, showsDecimal: model.showsMenuBarDecimal)
+        }
         let content = model.menuBarDisplay.content(symbol: symbol, temperature: temperature, isCurrent: isCurrent)
 
         button.image = menuBarLabelImage.image(

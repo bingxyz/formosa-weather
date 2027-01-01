@@ -35,6 +35,19 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
         case .iconOnly: return (symbol, nil)
         }
     }
+
+    static func formatTemperature(_ celsius: Double, showsDecimal: Bool) -> String {
+        let digits = showsDecimal ? 1 : 0
+        return "\(celsius.formatted(.number.precision(.fractionLength(digits))))°"
+    }
+
+    static func loadShowsDecimal(from defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: "showsMenuBarDecimal")
+    }
+
+    static func saveShowsDecimal(_ value: Bool, to defaults: UserDefaults) {
+        defaults.set(value, forKey: "showsMenuBarDecimal")
+    }
 }
 
 enum MenuBarIconColorMode: String, CaseIterable, Identifiable, Equatable, Sendable {

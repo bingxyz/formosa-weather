@@ -92,4 +92,17 @@ struct ForecastTests {
         #expect(forecast.hasCoverage(on: tomorrow))
         #expect(!forecast.hasCoverage(on: dayFour))
     }
+
+    @Test @MainActor func nearestTemperatureMatchesClosestPointWithinGapLimit() throws {
+        let clock = ISO8601DateFormatter()
+        let p1 = ForecastTemperature(date: try #require(clock.date(from: "2027-01-01T19:00:00+08:00")), celsius: 14)
+        let p2 = ForecastTemperature(date: try #require(clock.date(from: "2027-01-01T20:00:00+08:00")), celsius: 13)
+        let p3 = ForecastTemperature(date: try #require(clock.date(from: "2027-01-01T23:00:00+08:00")), celsius: 12)
+
+        let targetNearP2 = try #require(clock.date(from: "2027-01-01T19:40:00+08:00"))
+        #expect(ForecastPanel.nearestTemperature(to: targetNearP2, in: [p1, p2, p3])?.celsius == 13)
+
+        let targetFarPast = try #require(clock.date(from: "2027-01-01T10:00:00+08:00"))
+        #expect(ForecastPanel.nearestTemperature(to: targetFarPast, in: [p1, p2, p3]) == nil)
+    }
 }

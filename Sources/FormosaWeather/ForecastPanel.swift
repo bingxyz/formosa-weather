@@ -9,6 +9,7 @@ struct ForecastPanel: View {
     @Binding var selectedDate: Date?
     @State private var hours = 24
     @State private var isHoveringReturn = false
+    @State private var hoveredDate: Date?
 
     private static let headerHeight: CGFloat = 22
     private static let chartHeight: CGFloat = 140
@@ -22,6 +23,8 @@ struct ForecastPanel: View {
                 rollingForecastView(at: context.date)
             }
         }
+        .onChange(of: selectedDate) { _ in hoveredDate = nil }
+        .onChange(of: hours) { _ in hoveredDate = nil }
     }
 
     private func rollingForecastView(at now: Date) -> some View {
@@ -257,12 +260,23 @@ struct ForecastPanel: View {
         let calendar = WeatherTime.calendar
         let ticks = Self.timeTicks(from: start, through: end, step: step)
         let midnights = isFullDay ? [] : ticks.filter { calendar.component(.hour, from: $0) == 0 }
+        let validPoints = segments.flatMap { $0 }.filter { $0.celsius != nil }
+        let hoveredPoint = hoveredDate.flatMap { Self.nearestTemperature(to: $0, in: validPoints) }
+        let hoveredRain = hoveredPoint.flatMap { point in
+            rain.first { point.date >= $0.start && point.date < $0.end }?.percent
+        }
 
         return Chart {
             ForEach(midnights, id: \.self) { midnight in
                 RuleMark(x: .value("日期分界", midnight))
                     .foregroundStyle(Color.secondary.opacity(0.4))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .accessibilityHidden(true)
+            }
+            if let hoveredPoint {
+                RuleMark(x: .value("檢視時間", hoveredPoint.date))
+                    .foregroundStyle(Color.primary.opacity(0.28))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
                     .accessibilityHidden(true)
             }
             ForEach(segments.indices, id: \.self) { index in
@@ -278,7 +292,7 @@ struct ForecastPanel: View {
                         .accessibilityHidden(true)
 
                         PointMark(x: .value("時間", point.date), y: .value("氣溫", celsius))
-                            .symbolSize(12)
+                            .symbolSize(hoveredPoint?.date == point.date ? 36 : 12)
                             .foregroundStyle(.orange)
                             .accessibilityLabel(WeatherTime.hour(point.date))
                             .accessibilityValue("\(celsius.formatted()) 度")
@@ -325,8 +339,93 @@ struct ForecastPanel: View {
                 }
             }
         }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                let plotFrame = Self.plotFrame(in: geometry, proxy: proxy)
+                ZStack(alignment: .topLeading) {
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case let .active(location):
+                                let x = location.x - plotFrame.minX
+                                if x >= 0, x <= plotFrame.width, let date = proxy.value(atX: x, as: Date.self) {
+                                    hoveredDate = date
+                                } else {
+                                    hoveredDate = nil
+                                }
+                            case .ended:
+                                hoveredDate = nil
+                            }
+                        }
+
+                    if let hoveredPoint, let celsius = hoveredPoint.celsius,
+                       let rawX = proxy.position(forX: hoveredPoint.date) {
+                        let centerX = plotFrame.minX + rawX
+                        let halfBadge: CGFloat = hoveredRain != nil ? 62 : 44
+                        let clampedX = min(max(centerX, plotFrame.minX + halfBadge), max(plotFrame.minX + halfBadge, plotFrame.maxX - halfBadge))
+                        hoverTooltip(
+                            date: hoveredPoint.date,
+                            celsius: celsius,
+                            rainPercent: hoveredRain,
+                            showDayPrefix: !isFullDay && !calendar.isDate(hoveredPoint.date, inSameDayAs: start)
+                        )
+                        .position(x: clampedX, y: plotFrame.minY + 12)
+                        .allowsHitTesting(false)
+                    }
+                }
+            }
+        }
         .frame(height: Self.chartHeight)
         .accessibilityLabel(accessibilityTitle)
+    }
+
+    private func hoverTooltip(date: Date, celsius: Double, rainPercent: Int?, showDayPrefix: Bool) -> some View {
+        let timeLabel = showDayPrefix
+            ? "\(WeatherTime.monthDay(for: date)) \(WeatherTime.hour(date))"
+            : WeatherTime.hour(date)
+        return HStack(spacing: 6) {
+            Text(timeLabel)
+                .foregroundStyle(.secondary)
+            Text("\(celsius.formatted(.number.precision(.fractionLength(0...1))))°C")
+                .fontWeight(.semibold)
+                .foregroundStyle(.orange)
+            if let rainPercent {
+                HStack(spacing: 2) {
+                    Image(systemName: "drop.fill")
+                        .font(.system(size: 8))
+                    Text("\(rainPercent)%")
+                }
+                .foregroundStyle(.blue)
+            }
+        }
+        .font(.caption2.monospacedDigit())
+        .fixedSize()
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+        }
+        .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+    }
+
+    private static func plotFrame(in geometry: GeometryProxy, proxy: ChartProxy) -> CGRect {
+        if #available(macOS 14.0, *), let anchor = proxy.plotFrame {
+            return geometry[anchor]
+        }
+        return geometry[proxy.plotAreaFrame]
+    }
+
+    static func nearestTemperature(to target: Date, in points: [ForecastTemperature]) -> ForecastTemperature? {
+        guard let nearest = points.min(by: {
+            abs($0.date.timeIntervalSince(target)) < abs($1.date.timeIntervalSince(target))
+        }) else {
+            return nil
+        }
+        return abs(nearest.date.timeIntervalSince(target)) <= 5_400 ? nearest : nil
     }
 
     static func timeTicks(from start: Date, through end: Date, step: Int) -> [Date] {

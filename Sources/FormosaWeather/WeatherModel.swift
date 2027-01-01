@@ -24,6 +24,9 @@ final class WeatherModel: ObservableObject {
     @Published var menuBarDisplay = MenuBarDisplay.load(from: .standard) {
         didSet { menuBarDisplay.save(to: .standard) }
     }
+    @Published var showsMenuBarDecimal = MenuBarDisplay.loadShowsDecimal(from: .standard) {
+        didSet { MenuBarDisplay.saveShowsDecimal(showsMenuBarDecimal, to: .standard) }
+    }
     @Published var menuBarIconColorMode = MenuBarIconColorMode.load(from: .standard) {
         didSet { menuBarIconColorMode.save(to: .standard) }
     }

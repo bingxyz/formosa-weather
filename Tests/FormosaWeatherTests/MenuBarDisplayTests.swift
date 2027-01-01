@@ -13,6 +13,12 @@ struct MenuBarDisplayTests {
         #expect(MenuBarDisplay.load(from: defaults) == .iconOnly)
         MenuBarDisplay.temperatureOnly.save(to: defaults)
         #expect(MenuBarDisplay.load(from: defaults) == .temperatureOnly)
+
+        #expect(!MenuBarDisplay.loadShowsDecimal(from: defaults))
+        MenuBarDisplay.saveShowsDecimal(true, to: defaults)
+        #expect(MenuBarDisplay.loadShowsDecimal(from: defaults))
+        #expect(MenuBarDisplay.formatTemperature(14.6, showsDecimal: false) == "15°")
+        #expect(MenuBarDisplay.formatTemperature(14.6, showsDecimal: true) == "14.6°")
     }
 
     @Test func temperatureOnlyKeepsTheMenuBarReachableWithoutAnObservation() {

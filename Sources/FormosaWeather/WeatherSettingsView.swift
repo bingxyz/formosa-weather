@@ -19,6 +19,8 @@ struct WeatherSettingsView: View {
                     }
                 }
                 .pickerStyle(.radioGroup)
+                Toggle("顯示小數點一位", isOn: $model.showsMenuBarDecimal)
+                    .disabled(model.menuBarDisplay == .iconOnly)
                 Picker("圖示配色", selection: $model.menuBarIconColorMode) {
                     ForEach(MenuBarIconColorMode.allCases) { mode in
                         Text(mode.title).tag(mode)
@@ -136,20 +138,20 @@ struct WeatherSettingsView: View {
     private struct PreviewSample: Identifiable {
         let label: String
         let symbol: String
-        let temperature: String
+        let celsius: Double
         var id: String { symbol }
     }
 
     private static let previewSamples: [PreviewSample] = [
-        .init(label: "晴", symbol: "sun.max.fill", temperature: "28°"),
-        .init(label: "多雲時晴", symbol: "cloud.sun.fill", temperature: "24°"),
-        .init(label: "多雲", symbol: WeatherSymbol.cloudy, temperature: "21°"),
-        .init(label: "陰", symbol: "cloud.fill", temperature: "18°"),
-        .init(label: "雨", symbol: "cloud.rain.fill", temperature: "16°"),
-        .init(label: "雷雨", symbol: "cloud.bolt.rain.fill", temperature: "22°"),
-        .init(label: "霧", symbol: "cloud.fog.fill", temperature: "15°"),
-        .init(label: "雪", symbol: "cloud.snow.fill", temperature: "2°"),
-        .init(label: "天氣未知", symbol: WeatherSymbol.unknown, temperature: "20°")
+        .init(label: "晴", symbol: "sun.max.fill", celsius: 28.4),
+        .init(label: "多雲時晴", symbol: "cloud.sun.fill", celsius: 24.2),
+        .init(label: "多雲", symbol: WeatherSymbol.cloudy, celsius: 21.5),
+        .init(label: "陰", symbol: "cloud.fill", celsius: 18.3),
+        .init(label: "雨", symbol: "cloud.rain.fill", celsius: 16.1),
+        .init(label: "雷雨", symbol: "cloud.bolt.rain.fill", celsius: 22.8),
+        .init(label: "霧", symbol: "cloud.fog.fill", celsius: 15.0),
+        .init(label: "雪", symbol: "cloud.snow.fill", celsius: 2.3),
+        .init(label: "天氣未知", symbol: WeatherSymbol.unknown, celsius: 20.5)
     ]
 
     private var menuBarPreview: some View {
@@ -160,9 +162,13 @@ struct WeatherSettingsView: View {
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(Self.previewSamples) { sample in
+                    let formattedTemp = MenuBarDisplay.formatTemperature(
+                        sample.celsius,
+                        showsDecimal: model.showsMenuBarDecimal
+                    )
                     let content = model.menuBarDisplay.content(
                         symbol: sample.symbol,
-                        temperature: sample.temperature,
+                        temperature: formattedTemp,
                         isCurrent: true
                     )
                     let image = previewRenderer.image(
