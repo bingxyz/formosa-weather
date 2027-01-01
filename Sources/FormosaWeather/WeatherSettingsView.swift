@@ -78,7 +78,15 @@ struct WeatherSettingsView: View {
             }
 
             Section("氣象資料") {
-                LabeledContent("資料來源", value: "中央氣象署")
+                LabeledContent("資料來源") {
+                    Link(destination: URL(string: "https://opendata.cwa.gov.tw/")!) {
+                        HStack(spacing: 3) {
+                            Text("中央氣象署")
+                            Image(systemName: "arrow.up.right")
+                                .font(.caption2)
+                        }
+                    }
+                }
                 LabeledContent("API Key") {
                     if model.isKeyVerified {
                         Label("已驗證", systemImage: "checkmark.circle")

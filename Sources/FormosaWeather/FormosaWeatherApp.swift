@@ -294,6 +294,7 @@ private struct WeatherPanel: View {
     let openSettings: () -> Void
     @State private var choosingRegion = false
     @State private var selectedForecastDate: Date?
+    @State private var isHoveringSourceLink = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -407,9 +408,16 @@ private struct WeatherPanel: View {
             if model.observation != nil || model.forecast != nil || model.weeklyForecast != nil || updateChecker.availableRelease != nil {
                 HStack {
                     if model.observation != nil || model.forecast != nil || model.weeklyForecast != nil {
-                        Link("資料來源：中央氣象署", destination: URL(string: "https://opendata.cwa.gov.tw/")!)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Link(destination: URL(string: "https://opendata.cwa.gov.tw/")!) {
+                            HStack(spacing: 3) {
+                                Text("資料來源：中央氣象署")
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 9, weight: .medium))
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(isHoveringSourceLink ? .primary : .secondary)
+                        .onHover { isHoveringSourceLink = $0 }
                     }
                     Spacer()
                     if let release = updateChecker.availableRelease {
