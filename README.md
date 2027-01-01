@@ -1,6 +1,13 @@
-# Formosa Weather
+<p align="center">
+  <img src="docs/images/app-icon.png" alt="Formosa Weather App Icon" width="112" />
+</p>
 
-專為台灣設計的原生 macOS 選單列天氣 App。直接串接中央氣象署（CWA）開放資料，由使用者自備 API Key，無後端、無廣告、無遙測。
+<h1 align="center">Formosa Weather</h1>
+
+<p align="center">
+  專為台灣設計的原生 macOS 選單列天氣 App。<br/>
+  直接串接中央氣象署（CWA）開放資料，自備 API Key，無後端、無廣告、無遙測。
+</p>
 
 <p align="center">
   <img src="docs/images/weather-panel.png" alt="天氣面板" width="44%" valign="top" />
