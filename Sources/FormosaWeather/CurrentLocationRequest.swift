@@ -12,17 +12,21 @@ final class CurrentLocationRequest: NSObject, ObservableObject, @preconcurrency 
     private var completion: ((WeatherRegion, GeoPoint) -> Void)?
     private var waitingForFix = false
 
-    func request(onSuccess: @escaping (WeatherRegion, GeoPoint) -> Void) {
+    func request(allowAuthorizationPrompt: Bool = true, onSuccess: @escaping (WeatherRegion, GeoPoint) -> Void) {
         guard manager == nil else { return }
 
         let manager = CLLocationManager()
+        let authorization = manager.authorizationStatus
+        if !allowAuthorizationPrompt, authorization != .authorizedAlways {
+            return
+        }
         self.manager = manager
         completion = onSuccess
         isLocating = true
         message = nil
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.delegate = self
-        if manager.authorizationStatus == .notDetermined {
+        if authorization == .notDetermined {
             scheduleTimeout(seconds: 60, message: "未取得定位授權。請再試一次，或手動選擇地區。")
             manager.requestWhenInUseAuthorization()
         } else {

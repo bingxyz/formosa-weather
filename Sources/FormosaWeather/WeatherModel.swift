@@ -5,10 +5,8 @@ import OSLog
 
 @MainActor
 final class WeatherModel: ObservableObject {
-    @Published private(set) var selection = WeatherSelection(
-        region: UserDefaults.standard.string(forKey: "selectedDistrict")
-            .flatMap(RegionCatalog.region(id:)) ?? .daan
-    )
+    @Published private(set) var selection: WeatherSelection
+    @Published private(set) var restoresCurrentLocation: Bool
     var region: WeatherRegion { selection.region }
     var usesCurrentLocation: Bool { selection.location != nil }
     let locationRequest = CurrentLocationRequest()
@@ -35,6 +33,12 @@ final class WeatherModel: ObservableObject {
     private var rateLimitUntil: Date?
     private var wakeNotification: AnyCancellable?
 
+    init() {
+        let preference = WeatherLocationPreference.load(from: .standard)
+        selection = WeatherSelection(region: preference.region)
+        restoresCurrentLocation = preference.restoresCurrentLocation
+    }
+
     func start() {
         wakeNotification = NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.didWakeNotification)
@@ -42,6 +46,12 @@ final class WeatherModel: ObservableObject {
                 Task { @MainActor in self?.refresh() }
             }
         loadStoredKey(allowInteraction: false)
+        if restoresCurrentLocation {
+            locationRequest.request(allowAuthorizationPrompt: false) { [weak self] region, point in
+                guard let self, self.restoresCurrentLocation else { return }
+                self.selectCurrentLocation(region, point: point)
+            }
+        }
     }
 
     var canRefresh: Bool { !isBusy && apiKey != nil }
@@ -61,11 +71,15 @@ final class WeatherModel: ObservableObject {
     }
 
     func selectRegion(_ region: WeatherRegion) {
-        UserDefaults.standard.set(region.id, forKey: "selectedDistrict")
+        locationRequest.cancel()
+        restoresCurrentLocation = false
+        WeatherLocationPreference(region: region, restoresCurrentLocation: false).save(to: .standard)
         select(WeatherSelection(region: region))
     }
 
     func selectCurrentLocation(_ region: WeatherRegion, point: GeoPoint) {
+        restoresCurrentLocation = true
+        WeatherLocationPreference(region: region, restoresCurrentLocation: true).save(to: .standard)
         select(WeatherSelection(region: region, location: point))
     }
 

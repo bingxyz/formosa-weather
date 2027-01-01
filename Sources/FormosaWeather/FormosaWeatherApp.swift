@@ -84,8 +84,8 @@ private struct WeatherPanel: View {
                     choosingRegion = true
                 } label: {
                     HStack(spacing: 4) {
-                        if model.usesCurrentLocation {
-                            Image(systemName: "location.fill")
+                        if model.restoresCurrentLocation {
+                            Image(systemName: model.usesCurrentLocation ? "location.fill" : "location")
                                 .font(.caption)
                                 .accessibilityHidden(true)
                         }
@@ -98,7 +98,7 @@ private struct WeatherPanel: View {
                 .buttonStyle(.plain)
                 .help("切換地區")
                 .accessibilityLabel("切換地區：\(model.region.name)")
-                .accessibilityValue(model.usesCurrentLocation ? "目前位置" : "手動選擇")
+                .accessibilityValue(locationSource)
                 Spacer()
                 if model.isBusy {
                     ProgressView()
@@ -169,6 +169,12 @@ private struct WeatherPanel: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var locationSource: String {
+        if model.usesCurrentLocation { return "目前位置" }
+        if model.restoresCurrentLocation { return "上次定位地區" }
+        return "手動選擇"
     }
 
     private var keySettings: some View {

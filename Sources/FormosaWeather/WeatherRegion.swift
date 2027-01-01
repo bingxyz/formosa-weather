@@ -10,6 +10,27 @@ struct WeatherSelection: Equatable, Sendable {
     var location: GeoPoint? = nil
 }
 
+struct WeatherLocationPreference: Equatable {
+    let region: WeatherRegion
+    let restoresCurrentLocation: Bool
+
+    private static let key = "weatherLocation"
+
+    static func load(from defaults: UserDefaults) -> Self {
+        if let stored = defaults.dictionary(forKey: key),
+           let id = stored["district"] as? String,
+           let region = RegionCatalog.region(id: id) {
+            return Self(region: region, restoresCurrentLocation: stored["currentLocation"] as? Bool ?? false)
+        }
+        let manual = defaults.string(forKey: "selectedDistrict").flatMap(RegionCatalog.region(id:))
+        return Self(region: manual ?? .daan, restoresCurrentLocation: false)
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(["district": region.id, "currentLocation": restoresCurrentLocation], forKey: Self.key)
+    }
+}
+
 struct WeatherRegion: Equatable, Identifiable, Sendable {
     let id: String
     let county: String
