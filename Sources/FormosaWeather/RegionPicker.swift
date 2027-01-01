@@ -41,6 +41,7 @@ struct RegionPicker: View {
                     guard let county, let district = districts.first(where: { $0.id == districtID }) else { return }
                     onSelect(county.region(for: district))
                 }
+                .buttonStyle(.borderedProminent)
                 .disabled(!districts.contains(where: { $0.id == districtID }))
             }
         }

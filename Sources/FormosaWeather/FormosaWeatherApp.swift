@@ -67,7 +67,8 @@ private struct WeatherPanel: View {
         }
         .controlSize(.small)
         .padding(16)
-        .frame(width: 330, alignment: .leading)
+        .frame(width: 356, alignment: .leading)
+        .background(.regularMaterial)
         .confirmationDialog("移除中央氣象署 API Key？", isPresented: $showingRemoval, titleVisibility: .visible) {
             Button("移除金鑰", role: .destructive) { model.removeKey() }
         }
@@ -100,6 +101,7 @@ private struct WeatherPanel: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
+                .buttonStyle(.borderless)
                 .disabled(!model.canRefresh)
                 .help("重新整理")
                 .accessibilityLabel("重新整理")
@@ -117,6 +119,7 @@ private struct WeatherPanel: View {
                 } label: {
                     Image(systemName: "gearshape")
                 }
+                .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("設定")
@@ -125,6 +128,8 @@ private struct WeatherPanel: View {
 
             if let observation = model.observation {
                 observationDetails(observation)
+                    .padding(12)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
             } else if model.isBusy {
                 Text("正在讀取附近測站的氣溫…")
                     .foregroundStyle(.secondary)
@@ -145,6 +150,11 @@ private struct WeatherPanel: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if model.observation != nil || model.forecast != nil {
+                Link("資料來源：中央氣象署", destination: URL(string: "https://opendata.cwa.gov.tw/")!)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -164,6 +174,7 @@ private struct WeatherPanel: View {
                 .onSubmit(saveKey)
             HStack {
                 Button("儲存並驗證", action: saveKey)
+                    .buttonStyle(.borderedProminent)
                     .disabled(model.isBusy || keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Spacer()
                 Link("申請 API Key", destination: URL(string: "https://opendata.cwa.gov.tw/")!)
@@ -192,7 +203,7 @@ private struct WeatherPanel: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Text("\(observation.temperature.formatted(.number.precision(.fractionLength(1)))) °C")
-                            .font(.system(size: 34, weight: .medium))
+                            .font(.system(.largeTitle, design: .rounded, weight: .medium))
                             .monospacedDigit()
                     }
                     Spacer()
@@ -217,7 +228,7 @@ private struct WeatherPanel: View {
                 VStack(alignment: .leading, spacing: 3) {
                     let kilometers = (observation.distance / 1_000).formatted(.number.precision(.fractionLength(1)))
                     Text("\(observation.stationName)站 · 距\(model.region.district)代表點 \(kilometers) 公里")
-                    Text("中央氣象署 · 觀測於 \(observationTime(observation.date))")
+                    Text("觀測於 \(observationTime(observation.date))")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

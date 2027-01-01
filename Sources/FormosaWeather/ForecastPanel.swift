@@ -69,7 +69,8 @@ struct ForecastPanel: View {
                                 .foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, 6)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(range)
                         .accessibilityValue(interval.percent.map { "降雨機率百分之\($0)" } ?? "降雨機率無資料")
