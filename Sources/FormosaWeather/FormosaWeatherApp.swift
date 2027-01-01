@@ -115,9 +115,9 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         if popover.isShown {
             popover.performClose(nil)
         } else {
-            activate()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            activate()
+            popover.contentViewController?.view.window?.makeKeyAndOrderFront(nil)
         }
     }
 
@@ -280,11 +280,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     private func activate() {
-        if #available(macOS 14.0, *) {
-            NSApp.activate()
-        } else {
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 
