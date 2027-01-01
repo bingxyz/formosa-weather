@@ -2,29 +2,43 @@ import Foundation
 import Security
 
 enum APIKeyStore {
-    private static func query() -> [String: Any] {
+    enum Entry: String, Sendable {
+        case app = "tw.formosa-weather.app.cwa"
+        case legacy = "formosa-weather.cwa"
+    }
+
+    private static func query(_ entry: Entry) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "formosa-weather.cwa",
+            kSecAttrService as String: entry.rawValue,
             kSecAttrAccount as String: NSUserName()
         ]
     }
 
-    static func read(allowInteraction: Bool) throws -> String {
-        if allowInteraction { return try readItem() }
+    static func hasLegacyKey() -> Bool {
+        (try? withoutInteraction {
+            SecItemCopyMatching(query(.legacy) as CFDictionary, nil) == errSecSuccess
+        }) ?? false
+    }
 
-        // This is a file-based login keychain item created by the security CLI.
+    static func read(_ entry: Entry, allowInteraction: Bool) throws -> String {
+        if allowInteraction { return try readItem(entry) }
+        return try withoutInteraction { try readItem(entry) }
+    }
+
+    private static func withoutInteraction<Value>(_ operation: () throws -> Value) throws -> Value {
+        // File-based login keychain items use the Keychain Services interaction setting.
         var previous = DarwinBoolean(false)
         guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
               SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
             throw WeatherError.keychain
         }
         defer { SecKeychainSetUserInteractionAllowed(previous.boolValue) }
-        return try readItem()
+        return try operation()
     }
 
-    private static func readItem() throws -> String {
-        var attributes = query()
+    private static func readItem(_ entry: Entry) throws -> String {
+        var attributes = query(entry)
         attributes[kSecReturnData as String] = true
         attributes[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -41,21 +55,20 @@ enum APIKeyStore {
     }
 
     static func save(_ key: String) throws {
-        let item = query()
+        let item = query(.app)
         let data = Data(key.utf8)
-        let update = [kSecValueData as String: data]
-        var status = SecItemUpdate(item as CFDictionary, update as CFDictionary)
-        if status == errSecItemNotFound {
-            status = SecItemAdd(item.merging(update) { _, new in new } as CFDictionary, nil)
-            if status == errSecDuplicateItem {
-                status = SecItemUpdate(item as CFDictionary, update as CFDictionary)
-            }
+        var attributes = item
+        attributes[kSecValueData as String] = data
+        var status = SecItemAdd(attributes as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            let update = [kSecValueData as String: data]
+            status = SecItemUpdate(item as CFDictionary, update as CFDictionary)
         }
         guard status == errSecSuccess else { throw WeatherError.keychain }
     }
 
     static func remove() throws {
-        let status = SecItemDelete(query() as CFDictionary)
+        let status = SecItemDelete(query(.app) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw WeatherError.keychain }
     }
 }

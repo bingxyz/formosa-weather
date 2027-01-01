@@ -12,7 +12,7 @@ App 的最低部署目標為 macOS 13，建置需支援 Swift 6 的工具鏈。�
 open "build/Formosa Weather.app"
 ```
 
-開啟後，從 macOS 選單列點選溫度或溫度計圖示。點擊面板左上角的地名即可切換縣市與鄉鎮市區。可在面板右上角齒輪選單的「API Key 設定」輸入金鑰並驗證。App 啟動時會靜默讀取既有的 `formosa-weather.cwa` 鑰匙圈項目。如果該項目需要額外授權，齒輪選單會顯示「從鑰匙圈讀取 API Key」，由使用者決定是否開啟系統授權視窗。 [中央氣象署開放資料平台與金鑰申請](https://opendata.cwa.gov.tw/)
+開啟後，從 macOS 選單列點選溫度或溫度計圖示。點擊面板左上角的地名即可切換縣市與鄉鎮市區。可在面板右上角齒輪選單的「API Key 設定」輸入金鑰並驗證。App 會把金鑰儲存在自己建立的 `tw.formosa-weather.app.cwa` 鑰匙圈項目。若想沿用舊版或終端機儲存的 `formosa-weather.cwa`，可從齒輪選單選「從鑰匙圈匯入舊版 API Key」。macOS 可要求授權讀取舊項目；匯入會建立 App 自己的副本。 [中央氣象署開放資料平台與金鑰申請](https://opendata.cwa.gov.tw/)
 
 點左上角地名後選「使用目前位置」，即可請 macOS 定位一次。App 在本機判斷所在的鄉鎮市區，並用該次定位找附近測站。若定位未授權、失敗或位於支援範圍外，仍可手動切換。界線圖資來自內政部國土測繪中心。 [鄉鎮市區界線資料集](https://data.gov.tw/dataset/7441) · [政府資料開放授權條款第 1 版](https://data.gov.tw/license)
 

@@ -121,6 +121,10 @@ private struct WeatherPanel: View {
                         Button("從鑰匙圈讀取 API Key") { model.authorizeStoredKey() }
                             .disabled(model.isBusy)
                     }
+                    if model.canImportLegacyKey {
+                        Button("從鑰匙圈匯入舊版 API Key") { model.importLegacyKey() }
+                            .disabled(model.isBusy)
+                    }
                     Button("移除金鑰", role: .destructive) { showingRemoval = true }
                         .disabled(!model.hasKey || model.isBusy)
                     Divider()

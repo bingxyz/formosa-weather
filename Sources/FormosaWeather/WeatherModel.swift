@@ -18,6 +18,7 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var error: WeatherError?
     @Published private(set) var isBusy = false
     @Published private(set) var hasKey = false
+    @Published private(set) var canImportLegacyKey = false
 
     private var client = CWAClient()
     private let logger = Logger(subsystem: "tw.formosa-weather.app", category: "Observations")
@@ -87,6 +88,28 @@ final class WeatherModel: ObservableObject {
         loadStoredKey(allowInteraction: true)
     }
 
+    func importLegacyKey() {
+        guard !isBusy, canImportLegacyKey, !hasKey else { return }
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            do {
+                let key = try await Task.detached {
+                    let key = try APIKeyStore.read(.legacy, allowInteraction: true)
+                    try APIKeyStore.save(key)
+                    return key
+                }.value
+                await useNewKey(key)
+            } catch let failure as WeatherError {
+                // Keep explicit import available if the legacy ACL denied this attempt.
+                error = failure == .keychainAccessRequired ? .missingKey : failure
+                if failure == .missingKey { canImportLegacyKey = false }
+            } catch {
+                self.error = .keychain
+            }
+        }
+    }
+
     func saveKey(_ input: String) {
         let key = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isBusy, !key.isEmpty else { return }
@@ -95,19 +118,24 @@ final class WeatherModel: ObservableObject {
             defer { isBusy = false }
             do {
                 try await Task.detached { try APIKeyStore.save(key) }.value
-                apiKey = key
-                hasKey = true
-                observation = nil
-                forecast = nil
-                forecastError = nil
-                forecastCache.removeAll()
-                client = CWAClient()
-                rateLimitUntil = nil
-                await fetchWeather(using: key)
+                await useNewKey(key)
             } catch {
                 self.error = .keychain
             }
         }
+    }
+
+    private func useNewKey(_ key: String) async {
+        apiKey = key
+        hasKey = true
+        canImportLegacyKey = false
+        observation = nil
+        forecast = nil
+        forecastError = nil
+        forecastCache.removeAll()
+        client = CWAClient()
+        rateLimitUntil = nil
+        await fetchWeather(using: key)
     }
 
     func removeKey() {
@@ -126,6 +154,7 @@ final class WeatherModel: ObservableObject {
                 client = CWAClient()
                 error = .missingKey
                 hasKey = false
+                canImportLegacyKey = false
                 lastAttempt = nil
                 rateLimitUntil = nil
             } catch {
@@ -141,13 +170,16 @@ final class WeatherModel: ObservableObject {
         Task {
             defer { isBusy = false }
             do {
-                let key = try await Task.detached { try APIKeyStore.read(allowInteraction: allowInteraction) }.value
+                let key = try await Task.detached { try APIKeyStore.read(.app, allowInteraction: allowInteraction) }.value
                 apiKey = key
                 hasKey = true
                 await fetchWeather(using: key)
             } catch let failure as WeatherError {
                 error = failure
                 hasKey = failure == .keychainAccessRequired
+                if failure == .missingKey {
+                    canImportLegacyKey = await Task.detached { APIKeyStore.hasLegacyKey() }.value
+                }
                 logger.info("\(failure.localizedDescription, privacy: .public)")
             } catch {
                 self.error = .keychain
