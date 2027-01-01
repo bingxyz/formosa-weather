@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CoreLocation
 import Foundation
 import OSLog
 
@@ -67,14 +68,25 @@ final class WeatherModel: ObservableObject {
         wakeNotification = NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.didWakeNotification)
             .sink { [weak self] _ in
-                Task { @MainActor in self?.refresh() }
+                Task { @MainActor in
+                    self?.refreshCurrentLocationSilently()
+                    self?.refresh()
+                }
             }
         loadStoredKey(allowInteraction: false)
-        if restoresCurrentLocation {
-            locationRequest.request(allowAuthorizationPrompt: false) { [weak self] region, point in
-                guard let self, self.restoresCurrentLocation else { return }
-                self.selectCurrentLocation(region, point: point)
+        refreshCurrentLocationSilently()
+    }
+
+    private func refreshCurrentLocationSilently() {
+        guard restoresCurrentLocation else { return }
+        locationRequest.request(allowAuthorizationPrompt: false, silent: true) { [weak self] region, point in
+            guard let self, self.restoresCurrentLocation else { return }
+            if region == self.selection.region, let previous = self.selection.location {
+                let moved = CLLocation(latitude: previous.latitude, longitude: previous.longitude)
+                    .distance(from: CLLocation(latitude: point.latitude, longitude: point.longitude))
+                if moved < 500 { return }
             }
+            self.selectCurrentLocation(region, point: point)
         }
     }
 
@@ -86,6 +98,9 @@ final class WeatherModel: ObservableObject {
         if let lastAttempt {
             let elapsed = Date.now.timeIntervalSince(lastAttempt)
             guard elapsed < 0 || elapsed >= (manual ? 10 : 600) else { return }
+        }
+        if manual {
+            refreshCurrentLocationSilently()
         }
         isBusy = true
         Task {

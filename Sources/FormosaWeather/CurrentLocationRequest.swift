@@ -11,8 +11,13 @@ final class CurrentLocationRequest: NSObject, ObservableObject, @preconcurrency 
     private var timeout: Task<Void, Never>?
     private var completion: ((WeatherRegion, GeoPoint) -> Void)?
     private var waitingForFix = false
+    private var silent = false
 
-    func request(allowAuthorizationPrompt: Bool = true, onSuccess: @escaping (WeatherRegion, GeoPoint) -> Void) {
+    func request(
+        allowAuthorizationPrompt: Bool = true,
+        silent: Bool = false,
+        onSuccess: @escaping (WeatherRegion, GeoPoint) -> Void
+    ) {
         guard manager == nil else { return }
 
         let manager = CLLocationManager()
@@ -21,9 +26,10 @@ final class CurrentLocationRequest: NSObject, ObservableObject, @preconcurrency 
             return
         }
         self.manager = manager
+        self.silent = silent
         completion = onSuccess
         isLocating = true
-        message = nil
+        if !silent { message = nil }
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.delegate = self
         if authorization == .notDetermined {
@@ -42,6 +48,7 @@ final class CurrentLocationRequest: NSObject, ObservableObject, @preconcurrency 
         manager = nil
         completion = nil
         waitingForFix = false
+        silent = false
         isLocating = false
         message = nil
     }
@@ -108,8 +115,9 @@ final class CurrentLocationRequest: NSObject, ObservableObject, @preconcurrency 
     }
 
     private func fail(_ text: String) {
+        let shouldShowMessage = !silent
         cancel()
-        message = text
+        if shouldShowMessage { message = text }
     }
 
     private func scheduleTimeout(seconds: Int, message: String) {
