@@ -112,7 +112,7 @@ struct WeatherSettingsView: View {
         .init(label: "雷雨", symbol: "cloud.bolt.rain.fill", temperature: "22°"),
         .init(label: "霧", symbol: "cloud.fog.fill", temperature: "15°"),
         .init(label: "雪", symbol: "cloud.snow.fill", temperature: "2°"),
-        .init(label: "無資料", symbol: "thermometer.medium", temperature: "20°")
+        .init(label: "無資料", symbol: WeatherSymbol.unknown, temperature: "20°")
     ]
 
     private var menuBarPreview: some View {

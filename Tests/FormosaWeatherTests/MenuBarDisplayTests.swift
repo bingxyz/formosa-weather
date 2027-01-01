@@ -69,5 +69,13 @@ struct MenuBarDisplayTests {
             style: MenuBarColorStyle(iconMode: .system, textMode: .custom, textColor: .defaultCustom)
         )
         #expect(!customTextImage.isTemplate)
+
+        let missingKeyImage = renderer.image(
+            symbol: MenuBarLabelImage.cloudQuestionmarkSymbol,
+            temperature: nil,
+            style: .system
+        )
+        #expect(missingKeyImage.isTemplate)
+        #expect(missingKeyImage.size.width > 0 && missingKeyImage.size.height > 0)
     }
 }

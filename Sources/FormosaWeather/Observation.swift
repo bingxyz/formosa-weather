@@ -15,7 +15,7 @@ struct Observation: Sendable {
 
     var menuBarSymbol: String {
         let weatherSymbol = symbol
-        return weatherSymbol == "thermometer.medium" ? weatherSymbol : "\(weatherSymbol).fill"
+        return weatherSymbol == WeatherSymbol.unknown ? weatherSymbol : "\(weatherSymbol).fill"
     }
 
     func isFresh(at now: Date) -> Bool {
@@ -25,8 +25,10 @@ struct Observation: Sendable {
 }
 
 enum WeatherSymbol {
+    static let unknown = "cloud.questionmark"
+
     static func name(for weather: String?) -> String {
-        guard let weather else { return "thermometer.medium" }
+        guard let weather else { return unknown }
         if weather.contains("雷") { return "cloud.bolt.rain" }
         if weather.contains("雪") { return "cloud.snow" }
         if weather.contains("雨") { return "cloud.rain" }
@@ -34,7 +36,7 @@ enum WeatherSymbol {
         if weather.contains("多雲") && weather.contains("晴") { return "cloud.sun" }
         if weather.contains("雲") || weather.contains("陰") { return "cloud" }
         if weather.contains("晴") { return "sun.max" }
-        return "thermometer.medium"
+        return unknown
     }
 }
 

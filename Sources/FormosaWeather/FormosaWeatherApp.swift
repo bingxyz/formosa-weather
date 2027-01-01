@@ -70,7 +70,12 @@ private struct WeatherMenuLabel: View {
     var body: some View {
         let observation = model.observation
         let isCurrent = observation?.isFresh(at: .now) == true && model.error == nil
-        let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? "cloud"
+        let needsKey = !model.hasKey
+            || model.error == .missingKey
+            || model.error == .keychainAccessRequired
+            || model.error == .unauthorized
+        let fallbackSymbol = needsKey ? MenuBarLabelImage.cloudQuestionmarkSymbol : "cloud"
+        let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? fallbackSymbol
         let temperature = observation.map { "\($0.temperature.formatted(.number.precision(.fractionLength(0))))°" }
         let content = model.menuBarDisplay.content(symbol: symbol, temperature: temperature, isCurrent: isCurrent)
         Image(nsImage: renderer.image(symbol: content.symbol, temperature: content.temperature, style: model.menuBarColorStyle))
@@ -228,8 +233,7 @@ private struct WeatherPanel: View {
             let current = observation.isFresh(at: context.date) && model.error == nil
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .center, spacing: 10) {
-                    Image(systemName: observation.symbol)
-                        .font(.system(size: 32))
+                    observationIcon(observation.symbol)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(current ? "測站實測" : "上次實測 · 資料可能已過期")
@@ -270,6 +274,22 @@ private struct WeatherPanel: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func observationIcon(_ symbol: String) -> some View {
+        if symbol == WeatherSymbol.unknown {
+            ZStack {
+                Image(systemName: "cloud")
+                    .font(.system(size: 32))
+                Image(systemName: "questionmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .offset(y: 2.5)
+            }
+        } else {
+            Image(systemName: symbol)
+                .font(.system(size: 32))
         }
     }
 

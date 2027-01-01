@@ -18,7 +18,7 @@ struct ObservationTests {
         #expect(observation.date == now.addingTimeInterval(-300))
         #expect(observation.windSpeed == 0)
         #expect(observation.humidity == nil)
-        #expect(observation.symbol == "thermometer.medium")
+        #expect(observation.symbol == WeatherSymbol.unknown)
     }
 
     @Test func hourlyFallbackUsesItsOwnFreshnessWindow() throws {

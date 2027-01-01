@@ -2,6 +2,7 @@ import AppKit
 
 @MainActor
 final class MenuBarLabelImage {
+    static let cloudQuestionmarkSymbol = WeatherSymbol.unknown
     private var cached: (symbol: String?, temperature: String?, style: MenuBarColorStyle, image: NSImage)?
 
     func image(symbol: String?, temperature: String?, style: MenuBarColorStyle = .system) -> NSImage {
@@ -13,7 +14,8 @@ final class MenuBarLabelImage {
         }
 
         let baseConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        let measureIcon = symbol.flatMap {
+        let measureSymbolName = symbol == Self.cloudQuestionmarkSymbol ? "cloud" : symbol
+        let measureIcon = measureSymbolName.flatMap {
             NSImage(systemSymbolName: $0, accessibilityDescription: nil)?
                 .withSymbolConfiguration(baseConfig)
         }
@@ -24,7 +26,7 @@ final class MenuBarLabelImage {
 
         let iconSize = measureIcon?.size ?? .zero
         let captionSize = measureCaption?.size() ?? .zero
-        let spacing: CGFloat = measureIcon != nil && measureCaption != nil ? 5 : 0
+        let spacing: CGFloat = measureIcon != nil && captionSize.width > 0 ? 5 : 0
         let size = NSSize(
             width: ceil(iconSize.width + spacing + captionSize.width),
             height: ceil(max(iconSize.height, captionSize.height))
@@ -32,13 +34,26 @@ final class MenuBarLabelImage {
 
         let result = NSImage(size: size, flipped: false) { _ in
             if let symbol {
-                let configuredIcon = Self.configuredSymbol(name: symbol, base: baseConfig, style: style)
-                configuredIcon?.draw(in: NSRect(
-                    x: 0,
-                    y: (size.height - iconSize.height) / 2,
-                    width: iconSize.width,
-                    height: iconSize.height
-                ))
+                if symbol == Self.cloudQuestionmarkSymbol {
+                    Self.drawCloudQuestionmark(
+                        in: NSRect(
+                            x: 0,
+                            y: (size.height - iconSize.height) / 2,
+                            width: iconSize.width,
+                            height: iconSize.height
+                        ),
+                        base: baseConfig,
+                        style: style
+                    )
+                } else {
+                    let configuredIcon = Self.configuredSymbol(name: symbol, base: baseConfig, style: style)
+                    configuredIcon?.draw(in: NSRect(
+                        x: 0,
+                        y: (size.height - iconSize.height) / 2,
+                        width: iconSize.width,
+                        height: iconSize.height
+                    ))
+                }
             }
             if let temperature {
                 let textColor = Self.textColor(for: style)
@@ -54,6 +69,26 @@ final class MenuBarLabelImage {
         result.isTemplate = style.usesTemplateImage
         cached = (symbol: symbol, temperature: temperature, style: style, image: result)
         return result
+    }
+
+    private static func drawCloudQuestionmark(
+        in rect: NSRect, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle
+    ) {
+        let cloud = configuredSymbol(name: "cloud", base: base, style: style)
+        cloud?.draw(in: rect)
+
+        let questionConfig = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .bold)
+        let question = configuredSymbol(name: "questionmark", base: questionConfig, style: style)
+        guard let question else { return }
+        let qSize = question.size
+        // Shift slightly below the geometric center to sit visually centered inside the wider lower cloud body.
+        let qRect = NSRect(
+            x: rect.minX + (rect.width - qSize.width) / 2,
+            y: rect.minY + (rect.height - qSize.height) / 2 - 1.2,
+            width: qSize.width,
+            height: qSize.height
+        )
+        question.draw(in: qRect)
     }
 
     private static func configuredSymbol(
@@ -100,8 +135,6 @@ final class MenuBarLabelImage {
             return [cloudColor, .systemCyan]
         case "cloud.fog", "cloud.fog.fill":
             return [cloudColor, .systemTeal]
-        case "thermometer.medium":
-            return [.systemOrange, .secondaryLabelColor]
         case "clock":
             return [.systemOrange]
         default:

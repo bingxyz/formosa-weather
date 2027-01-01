@@ -49,7 +49,8 @@ struct WeeklyForecastPanel: View {
         let high = degrees(day.high)
         let low = degrees(day.low)
         let rain = day.peakRain.map { "\($0)%" } ?? "—"
-        let symbol = day.weather == nil ? "questionmark" : WeatherSymbol.name(for: day.weather)
+        let rawSymbol = WeatherSymbol.name(for: day.weather)
+        let symbol = rawSymbol == WeatherSymbol.unknown ? "questionmark" : rawSymbol
         let isHovered = hoveredDate == day.date
 
         return Button {
