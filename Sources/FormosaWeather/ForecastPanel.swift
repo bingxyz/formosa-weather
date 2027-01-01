@@ -14,9 +14,9 @@ struct ForecastPanel: View {
             let rain = forecast?.rainIntervals(from: context.date, through: end) ?? []
             let hasData = !segments.isEmpty || !rain.isEmpty
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("未來 \(hours) 小時")
+                    Text("短期預報")
                         .font(.headline)
                     Spacer()
                     Picker("預報範圍", selection: $hours) {
@@ -79,10 +79,19 @@ struct ForecastPanel: View {
         let temperatureTicks = Array(stride(from: minimum, through: maximum, by: ceil(temperatureSpan / 4)))
         // The lower band has its own zero baseline and maps 0–100% linearly.
         // Only the upper band uses the Celsius axis.
-        let rainBaseline = minimum - temperatureSpan
-        let rainHeight = temperatureSpan * 0.72
+        let rainBaseline = minimum - temperatureSpan * 0.68
+        let rainHeight = temperatureSpan * 0.48
+        let calendar = WeatherTime.calendar
+        let ticks = Self.timeTicks(from: start, through: end, step: hours == 12 ? 3 : 6)
+        let midnights = ticks.filter { calendar.component(.hour, from: $0) == 0 }
 
         return Chart {
+            ForEach(midnights, id: \.self) { midnight in
+                RuleMark(x: .value("日期分界", midnight))
+                    .foregroundStyle(Color.secondary.opacity(0.4))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .accessibilityHidden(true)
+            }
             ForEach(segments.indices, id: \.self) { index in
                 ForEach(segments[index]) { point in
                     if let celsius = point.celsius {
@@ -119,10 +128,19 @@ struct ForecastPanel: View {
             minimum: minimum, maximum: maximum, rainBaseline: rainBaseline, rainHeight: rainHeight
         ))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { value in
+            AxisMarks(values: ticks) { value in
                 AxisTick()
                 AxisValueLabel(anchor: .top) {
-                    if let date = value.as(Date.self) { Text(WeatherTime.hour(date)) }
+                    if let date = value.as(Date.self) {
+                        VStack(spacing: 1) {
+                            Text(WeatherTime.hour(date))
+                            if calendar.component(.hour, from: date) == 0 {
+                                Text("\(calendar.component(.month, from: date))/\(calendar.component(.day, from: date))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -134,8 +152,23 @@ struct ForecastPanel: View {
                 }
             }
         }
-        .frame(height: !segments.isEmpty && !rain.isEmpty ? 198 : 115)
+        .frame(height: !segments.isEmpty && !rain.isEmpty ? 140 : 107)
         .accessibilityLabel("未來 \(hours) 小時氣溫與降雨預報")
+    }
+
+    static func timeTicks(from start: Date, through end: Date, step: Int) -> [Date] {
+        let calendar = WeatherTime.calendar
+        guard let firstHour = calendar.dateInterval(of: .hour, for: start)?.start else { return [] }
+        var ticks: [Date] = []
+        var hour = firstHour
+        while hour <= end {
+            if hour >= start, calendar.component(.hour, from: hour).isMultiple(of: step) {
+                ticks.append(hour)
+            }
+            guard let next = calendar.date(byAdding: .hour, value: 1, to: hour) else { break }
+            hour = next
+        }
+        return ticks
     }
 
     private func yRange(
@@ -161,6 +194,7 @@ struct ForecastPanel: View {
         let range = "\(WeatherTime.hour(interval.start))–\(WeatherTime.hour(interval.end))"
         let value = interval.percent.map { "降雨機率百分之\($0)" } ?? "降雨機率無資料"
         let caption = interval.percent.map { "\($0)%" } ?? "—"
+        let clipsNarrowEnd = visibleEnd < interval.end && width < 3_600
 
         if let percent = interval.percent, percent > 0 {
             RectangleMark(
@@ -178,10 +212,12 @@ struct ForecastPanel: View {
             .symbolSize(0)
             .foregroundStyle(.clear)
             .annotation(position: .top, spacing: width < 3_600 ? 12 : 3) {
-                Text(caption)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .fixedSize()
+                if !clipsNarrowEnd {
+                    Text(caption)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .fixedSize()
+                }
             }
             .accessibilityLabel(range)
             .accessibilityValue(value)

@@ -9,7 +9,7 @@ struct WeeklyForecastPanel: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let days = forecast?.days(startingAt: context.date) ?? []
             let hasData = days.contains(where: \.hasCoverage)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("七日預報").font(.headline)
                 if hasData {
                     let bounds = temperatureBounds(days)
@@ -46,7 +46,7 @@ struct WeeklyForecastPanel: View {
         let rain = day.peakRain.map { "\($0)%" } ?? "—"
         let symbol = day.weather == nil ? "questionmark" : WeatherSymbol.name(for: day.weather)
 
-        return VStack(spacing: 5) {
+        return VStack(spacing: 3) {
             Text(weekday).font(.caption2.weight(.semibold))
             Text(date)
                 .font(.caption2.monospacedDigit())
@@ -58,18 +58,14 @@ struct WeeklyForecastPanel: View {
             Text(rain)
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(day.peakRain == nil ? Color.secondary : Color.blue)
-            Text(high).font(.caption.weight(.medium).monospacedDigit())
             temperatureBar(day, bounds: bounds)
-            Text(low)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 7)
+        .padding(.vertical, 5)
         .background {
-            if today { RoundedRectangle(cornerRadius: 8).fill(.quaternary) }
+            if today { RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.055)) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(weekday) \(date)")
@@ -80,22 +76,36 @@ struct WeeklyForecastPanel: View {
 
     private func temperatureBar(_ day: DailyForecast, bounds: ClosedRange<Double>) -> some View {
         GeometryReader { proxy in
-            Capsule()
-                .fill(.quaternary)
-                .overlay(alignment: .top) {
-                    if let low = day.low, let high = day.high, high >= low {
-                        let height = proxy.size.height
-                        let span = bounds.upperBound - bounds.lowerBound
-                        let barHeight = max(3, height * (high - low) / span)
-                        let offset = min(height - barHeight, height * (bounds.upperBound - high) / span)
-                        Capsule()
-                            .fill(Color.orange.opacity(0.75))
-                            .frame(height: barHeight)
-                            .offset(y: offset)
-                    }
+            let trackTop: CGFloat = 15
+            let trackHeight = proxy.size.height - trackTop * 2
+            let centerX = proxy.size.width / 2
+            let span = bounds.upperBound - bounds.lowerBound
+            let minBar: CGFloat = 3
+            let highY = day.high.map { trackTop + trackHeight * (bounds.upperBound - $0) / span } ?? trackTop
+            let lowY = day.low.map { trackTop + trackHeight * (bounds.upperBound - $0) / span } ?? trackTop + trackHeight
+            ZStack(alignment: .topLeading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(width: 4, height: trackHeight)
+                    .position(x: centerX, y: trackTop + trackHeight / 2)
+                if let low = day.low, let high = day.high, high >= low {
+                    Capsule()
+                        .fill(Color.orange.opacity(0.75))
+                        .frame(width: 4, height: max(minBar, lowY - highY))
+                        .position(x: centerX, y: (highY + lowY) / 2)
                 }
+                Text(degrees(day.high))
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .fixedSize()
+                    .position(x: centerX, y: highY - 9)
+                Text(degrees(day.low))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .position(x: centerX, y: lowY + 9)
+            }
         }
-        .frame(width: 4, height: 27)
+        .frame(height: 81)
         .accessibilityHidden(true)
     }
 

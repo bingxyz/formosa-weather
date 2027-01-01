@@ -68,7 +68,8 @@ private struct WeatherPanel: View {
             }
         }
         .controlSize(.small)
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .frame(width: 356, alignment: .leading)
         .background(.regularMaterial)
         .confirmationDialog("移除中央氣象署 API Key？", isPresented: $showingRemoval, titleVisibility: .visible) {
@@ -77,7 +78,7 @@ private struct WeatherPanel: View {
     }
 
     private var weatherContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Button {
                     choosingRegion = true
@@ -142,7 +143,8 @@ private struct WeatherPanel: View {
 
             if let observation = model.observation {
                 observationDetails(observation)
-                    .padding(12)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
             } else if model.isBusy {
                 Text("正在讀取附近測站的氣溫…")
@@ -215,8 +217,8 @@ private struct WeatherPanel: View {
     private func observationDetails(_ observation: Observation) -> some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let current = observation.isFresh(at: context.date) && model.error == nil
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 10) {
                     Image(systemName: observation.symbol)
                         .font(.system(size: 32))
                         .accessibilityHidden(true)
@@ -224,13 +226,16 @@ private struct WeatherPanel: View {
                         Text(current ? "測站實測" : "上次實測 · 資料可能已過期")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text("\(observation.temperature.formatted(.number.precision(.fractionLength(1)))) °C")
-                            .font(.system(.largeTitle, design: .rounded, weight: .medium))
-                            .monospacedDigit()
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("\(observation.temperature.formatted(.number.precision(.fractionLength(1)))) °C")
+                                .font(.system(.title, design: .rounded, weight: .medium))
+                                .monospacedDigit()
+                                .fixedSize()
+                            Text(observation.weather ?? "天氣現象無資料")
+                                .font(.subheadline)
+                        }
                     }
-                    Spacer()
-                    Text(observation.weather ?? "天氣現象無資料")
-                        .font(.subheadline)
+                    Spacer(minLength: 0)
                 }
                 HStack(spacing: 18) {
                     Label(
@@ -247,7 +252,7 @@ private struct WeatherPanel: View {
                     .accessibilityValue(observation.windSpeed.map { "\($0.formatted()) 公尺每秒" } ?? "無資料")
                 }
                 .font(.callout)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 1) {
                     let kilometers = (observation.distance / 1_000).formatted(.number.precision(.fractionLength(1)))
                     let reference = model.usesCurrentLocation ? "目前位置" : "\(model.region.district)代表點"
                     Text("\(observation.stationName)站 · 距\(reference) \(kilometers) 公里")

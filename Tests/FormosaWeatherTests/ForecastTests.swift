@@ -46,6 +46,15 @@ struct ForecastTests {
         #expect(forecast.temperatures.isEmpty)
     }
 
+    @Test @MainActor func shortTimelineIncludesTaipeiMidnightAcrossTheNewYear() throws {
+        let clock = ISO8601DateFormatter()
+        let start = try #require(clock.date(from: "2026-12-31T20:15:00+08:00"))
+        let end = start.addingTimeInterval(12 * 3_600)
+        let ticks = ForecastPanel.timeTicks(from: start, through: end, step: 3)
+        #expect(ticks.map(WeatherTime.hour) == ["21:00", "00:00", "03:00", "06:00"])
+        #expect(WeatherTime.calendar.component(.year, from: ticks[1]) == 2027)
+    }
+
     @Test func forecastRefreshUsesTaipeiPublicationTimes() throws {
         let clock = ISO8601DateFormatter()
         let before = try #require(clock.date(from: "2027-01-01T11:39:00+08:00"))
