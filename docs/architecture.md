@@ -42,11 +42,12 @@ App 啟動時以非互動方式讀取自己建立的 `tw.formosa-weather.app.cwa
 
 ## MVP 技術選型與資料流
 
-- 目前以 SwiftPM 建置 SwiftUI `MenuBarExtra`，最低部署目標為 macOS 13。建置腳本產生具 `LSUIElement` 的本機開發 App bundle。測試、建置與啟動指令見 [README](../README.md)。圖表使用 Swift Charts，目前位置使用 Core Location，登入時啟動使用 `SMAppService.mainApp`，只在使用者切換選項時變更系統登入項目。
-- 選單列用 SF Symbols。啟用溫度時，將圖示及實測溫度合成單一系統樣板圖像，讓 `MenuBarExtra` 顯示完整內容並沿用系統配色。使用者可在原生設定視窗選擇圖示與氣溫、僅氣溫或僅圖示。偏好保留在 UserDefaults，舊版開關會沿用。設定視窗用 AppKit 管理，內容使用 SwiftUI Form，共用天氣面板的狀態。
+- 目前以 SwiftPM 建置，最低部署目標為 macOS 13。選單列入口採用 AppKit `NSStatusItem` 搭配 `NSPopover`（左鍵開關 SwiftUI 天氣面板，右鍵彈出原生 `NSMenu` 提供重新整理、設定、關於與結束）。建置腳本產生具 `LSUIElement` 的本機開發 App bundle。測試、建置與啟動指令見 [README](../README.md)。圖表使用 Swift Charts，目前位置使用 Core Location，登入時啟動使用 `SMAppService.mainApp`，只在使用者切換選項時變更系統登入項目。
+- 選單列圖示採用系統 SF Symbols，並針對「多雲」（前後雙雲疊加）與「天氣未知／未設定金鑰」（中空雲加問號）在繪製層自組圖示。圖示與實測溫度會合成單一 `NSImage`：圖示與文字皆為「預設」時使用系統樣板圖像（`isTemplate = true`）沿用選單列單色；啟用「彩色」圖示（依深／淺色外觀動態調整對比）或「自訂」文字顏色時改以原色繪製。使用者可在原生設定視窗透過 3×3 即時預覽調整顯示方式、圖示配色與文字顏色，偏好保留在 UserDefaults。設定視窗用 AppKit 管理，內容使用 SwiftUI Form，共用天氣面板的狀態。
+- 七日預報置於詳細預報上方並兼作日期選擇器，點選日期時僅操作本地已取得的預報快取，不重打 API。前 3 日顯示當日 `00:00–24:00` 短期趨勢圖（以整份短期預報溫度範圍固定 Y 軸，過去無歷史資料時段留空），超出短期預報範圍的日期則直接顯示 `WeeklyForecast` 保留的 12 小時時段明細。
 - 原生選單列、Popover、定位及背景更新可參考 [WeatherDock](https://github.com/AlexStepanischev/WeatherDock) 的做法，介面與素材自行設計。
 - API 層用 URLSession 與 Codable 處理請求、CWA DTO 和錯誤。服務層負責地點解析、測站選擇、資料整合與快取。SwiftUI 讀取獨立的觀測、預報、地點及時間區間模型，再轉成畫面與圖表資料。測試有需要時可用小型 `WeatherProvider` protocol 作為資料層邊界。
-- 雨量觀測 `O-A0002-001` 依 MVP 是否需要實測雨量再評估。七日預報尚待驗證。
+- 雨量觀測 `O-A0002-001` 依 MVP 是否需要實測雨量再評估。
 
 ## MVP 資料處理
 
