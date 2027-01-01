@@ -8,7 +8,7 @@ struct ForecastPanel: View {
     let error: WeatherError?
     let isLoading: Bool
     @Binding var selectedDate: Date?
-    @State private var hours = 24
+    @AppStorage("shortForecastHours") private var hours = 24
     @State private var isHoveringReturn = false
     @State private var hoveredDate: Date?
 
@@ -41,6 +41,7 @@ struct ForecastPanel: View {
                     .font(.headline)
                 Spacer()
                 Picker("預報範圍", selection: $hours) {
+                    Text("6 小時").tag(6)
                     Text("12 小時").tag(12)
                     Text("24 小時").tag(24)
                 }
@@ -52,9 +53,14 @@ struct ForecastPanel: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 if hasData {
+                    let step = switch hours {
+                    case 6: 2
+                    case 12: 3
+                    default: 6
+                    }
                     timeline(
                         segments, apparentSegments: apparentSegments, rain: rain, start: now, end: end,
-                        step: hours == 12 ? 3 : 6, isFullDay: false,
+                        step: step, isFullDay: false,
                         accessibilityTitle: "未來 \(hours) 小時氣溫與降雨預報"
                     )
                     legendRow(
@@ -97,13 +103,12 @@ struct ForecastPanel: View {
                     .font(.headline)
                 Spacer()
                 Button {
-                    hours = 24
                     selectedDate = nil
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.uturn.backward")
                             .font(.caption2.weight(.semibold))
-                        Text("未來 24 小時")
+                        Text("回短期預報")
                             .font(.caption)
                     }
                     .foregroundStyle(isHoveringReturn ? Color.primary : Color.secondary)
@@ -111,7 +116,7 @@ struct ForecastPanel: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { isHoveringReturn = $0 }
-                .accessibilityLabel("返回未來 24 小時預報")
+                .accessibilityLabel("返回短期預報")
             }
             .frame(height: Self.headerHeight)
 
@@ -386,13 +391,14 @@ struct ForecastPanel: View {
                 AxisTick()
                 AxisValueLabel(anchor: .top) {
                     if let date = value.as(Date.self) {
-                        VStack(spacing: 1) {
-                            Text(isFullDay && date == end ? "24:00" : WeatherTime.hour(date))
-                            if !isFullDay && calendar.component(.hour, from: date) == 0 {
-                                Text(WeatherTime.monthDay(for: date))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
+                        if isFullDay {
+                            Text(date == end ? "24:00" : WeatherTime.hour(date))
+                        } else if calendar.component(.hour, from: date) == 0 {
+                            Text(WeatherTime.monthDay(for: date))
+                                .fontWeight(.medium)
+                                .foregroundStyle(.primary)
+                        } else {
+                            Text(WeatherTime.hour(date))
                         }
                     }
                 }
