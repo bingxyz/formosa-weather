@@ -3,6 +3,7 @@ import SwiftUI
 
 struct WeatherSettingsView: View {
     @ObservedObject var model: WeatherModel
+    @ObservedObject var updateChecker: UpdateChecker
     @State private var editingKey = false
     @State private var keyDraft = ""
     @State private var showingRemoval = false
@@ -44,6 +45,34 @@ struct WeatherSettingsView: View {
 
             Section("一般") {
                 LaunchAtLoginSetting()
+                LabeledContent("版本") {
+                    HStack(spacing: 8) {
+                        Text("v\(updateChecker.currentVersionString)")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        switch updateChecker.status {
+                        case .checking:
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityLabel("正在檢查更新")
+                        case let .available(release):
+                            Link("下載 \(release.tagName)", destination: release.url)
+                        case .upToDate:
+                            Text("已是最新")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        case .idle, .failed:
+                            Button("檢查更新") {
+                                updateChecker.checkForUpdates(userInitiated: true)
+                            }
+                        }
+                    }
+                }
+                if case let .failed(message) = updateChecker.status {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("氣象資料") {

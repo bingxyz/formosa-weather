@@ -15,6 +15,7 @@ struct FormosaWeatherApp: App {
 final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     let model = WeatherModel()
     let menuBarLabelImage = MenuBarLabelImage()
+    let updateChecker = UpdateChecker()
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var settingsWindow: NSWindow?
@@ -26,6 +27,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         observeMenuBarUpdates()
         model.start()
         updateStatusItem()
+        updateChecker.checkForUpdates(userInitiated: false)
     }
 
     private func setupStatusItem() {
@@ -42,6 +44,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private func setupPopover() {
         let contentView = WeatherPanel(
             model: model,
+            updateChecker: updateChecker,
             openSettings: { [weak self] in self?.showSettings() }
         )
         let hostingController = NSHostingController(rootView: contentView)
@@ -134,6 +137,27 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
         menu.addItem(.separator())
 
+        if let release = updateChecker.availableRelease {
+            let downloadItem = NSMenuItem(
+                title: "下載新版本 \(release.tagName)…",
+                action: #selector(openReleasePage),
+                keyEquivalent: ""
+            )
+            downloadItem.target = self
+            downloadItem.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+            menu.addItem(downloadItem)
+        } else {
+            let updateItem = NSMenuItem(
+                title: updateChecker.status == .checking ? "正在檢查更新…" : "檢查更新…",
+                action: #selector(checkForUpdatesFromMenu),
+                keyEquivalent: ""
+            )
+            updateItem.target = self
+            updateItem.isEnabled = updateChecker.status != .checking
+            updateItem.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+            menu.addItem(updateItem)
+        }
+
         let aboutItem = NSMenuItem(title: "關於 Formosa Weather", action: #selector(openAboutFromMenu), keyEquivalent: "")
         aboutItem.target = self
         aboutItem.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
@@ -160,6 +184,48 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         showSettings()
     }
 
+    @objc private func checkForUpdatesFromMenu() {
+        updateChecker.checkForUpdates(userInitiated: true) { [weak self] result in
+            self?.presentUpdateResult(result)
+        }
+    }
+
+    @objc private func openReleasePage() {
+        let url = updateChecker.availableRelease?.url ?? UpdateChecker.releasesPageURL
+        NSWorkspace.shared.open(url)
+    }
+
+    private func presentUpdateResult(_ result: UpdateStatus) {
+        activate()
+        let alert = NSAlert()
+        switch result {
+        case let .available(release):
+            alert.messageText = "有新版本 \(release.tagName) 可供下載"
+            alert.informativeText = "目前安裝版本為 v\(updateChecker.currentVersionString)。前往 GitHub Releases 下載新版後，請拖曳至「應用程式」覆蓋即可。"
+            alert.addButton(withTitle: "前往下載")
+            alert.addButton(withTitle: "稍後")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(release.url)
+            }
+        case .upToDate:
+            alert.messageText = "目前已是最新版本"
+            alert.informativeText = "Formosa Weather v\(updateChecker.currentVersionString) 已是最新版本。"
+            alert.addButton(withTitle: "好")
+            alert.runModal()
+        case let .failed(message):
+            alert.alertStyle = .warning
+            alert.messageText = "無法檢查更新"
+            alert.informativeText = message
+            alert.addButton(withTitle: "前往 Releases 頁面")
+            alert.addButton(withTitle: "好")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(UpdateChecker.releasesPageURL)
+            }
+        case .idle, .checking:
+            break
+        }
+    }
+
     @objc private func openAboutFromMenu() {
         showAbout()
     }
@@ -174,7 +240,9 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         if let settingsWindow {
             window = settingsWindow
         } else {
-            window = NSWindow(contentViewController: NSHostingController(rootView: WeatherSettingsView(model: model)))
+            window = NSWindow(contentViewController: NSHostingController(
+                rootView: WeatherSettingsView(model: model, updateChecker: updateChecker)
+            ))
             window.title = "Formosa Weather 設定"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
@@ -192,7 +260,17 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     func showAbout() {
         popover?.performClose(nil)
         activate()
-        NSApp.orderFrontStandardAboutPanel(nil)
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let link = NSMutableAttributedString(
+            string: "GitHub: github.com/bingxyz/formosa-weather",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11),
+                .paragraphStyle: style,
+                .link: URL(string: "https://github.com/bingxyz/formosa-weather")!
+            ]
+        )
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: link])
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -210,6 +288,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
 private struct WeatherPanel: View {
     @ObservedObject var model: WeatherModel
+    @ObservedObject var updateChecker: UpdateChecker
     let openSettings: () -> Void
     @State private var choosingRegion = false
     @State private var selectedForecastDate: Date?
@@ -323,10 +402,19 @@ private struct WeatherPanel: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if model.observation != nil || model.forecast != nil || model.weeklyForecast != nil {
-                Link("資料來源：中央氣象署", destination: URL(string: "https://opendata.cwa.gov.tw/")!)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if model.observation != nil || model.forecast != nil || model.weeklyForecast != nil || updateChecker.availableRelease != nil {
+                HStack {
+                    if model.observation != nil || model.forecast != nil || model.weeklyForecast != nil {
+                        Link("資料來源：中央氣象署", destination: URL(string: "https://opendata.cwa.gov.tw/")!)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let release = updateChecker.availableRelease {
+                        Link("有新版本 \(release.tagName)", destination: release.url)
+                            .font(.caption)
+                    }
+                }
             }
         }
     }

@@ -6,7 +6,7 @@
 
 <p align="center">
   專為台灣設計的原生 macOS 選單列天氣 App 🇹🇼<br/>
-  直接串接中央氣象署（CWA）開放資料 · 自備 API Key · 無後端、無廣告、無遙測
+  直接串接中央氣象署（CWA）開放資料 · 自備 API Key · 無後端、無廣告
 </p>
 
 <p align="center">
@@ -56,7 +56,7 @@ open "build/Formosa Weather.app"
 
 ## 🔒 隱私與資料來源
 
-- **隱私**：API Key 僅存於本機 macOS 鑰匙圈，僅以 HTTPS 傳給中央氣象署；定位座標只用於本次執行的本機選站，不傳送至任何第三方伺服器。
+- **隱私**：API Key 僅存於本機 macOS 鑰匙圈，僅以 HTTPS 傳給中央氣象署；定位座標只用於本次執行的本機選站；啟動或手動檢查更新時僅連線至 GitHub Releases API 比對版本號，不傳送個人資料。
 - **氣象資料**：[中央氣象署開放資料平臺](https://opendata.cwa.gov.tw/)（`O-A0003-001`、`O-A0001-001`、`F-D0047-*`）。
 - **行政區與界線圖資**：[中央氣象署 368 鄉鎮資料集](https://data.gov.tw/dataset/9309)、[內政部國土測繪中心鄉鎮市區界線](https://data.gov.tw/dataset/7441)（皆依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用）。
 
