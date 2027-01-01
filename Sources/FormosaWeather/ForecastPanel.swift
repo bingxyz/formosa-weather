@@ -263,22 +263,28 @@ struct ForecastPanel: View {
         let midnights = isFullDay ? [] : ticks.filter { calendar.component(.hour, from: $0) == 0 }
         let validPoints = segments.flatMap { $0 }.filter { $0.celsius != nil }
         let hoveredPoint = hoveredDate.flatMap { Self.nearestTemperature(to: $0, in: validPoints) }
-        let hoveredRain = hoveredPoint.flatMap { point in
-            rain.first { point.date >= $0.start && point.date < $0.end }?.percent
+        let hoveredRainInterval = hoveredPoint.flatMap { point in
+            rain.first { point.date >= $0.start && point.date < $0.end }
         }
+        let hoveredRain = hoveredRainInterval?.percent
+        let ruleBottom = rain.isEmpty ? minimum : rainBaseline
 
         return Chart {
             ForEach(midnights, id: \.self) { midnight in
                 RuleMark(x: .value("日期分界", midnight))
-                    .foregroundStyle(Color.secondary.opacity(0.4))
+                    .foregroundStyle(Color.secondary.opacity(hoveredPoint == nil ? 0.4 : 0.2))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .accessibilityHidden(true)
             }
-            if let hoveredPoint {
-                RuleMark(x: .value("檢視時間", hoveredPoint.date))
-                    .foregroundStyle(Color.primary.opacity(0.28))
-                    .lineStyle(StrokeStyle(lineWidth: 1))
-                    .accessibilityHidden(true)
+            if let hoveredPoint, let celsius = hoveredPoint.celsius {
+                RuleMark(
+                    x: .value("檢視時間", hoveredPoint.date),
+                    yStart: .value("底部", ruleBottom),
+                    yEnd: .value("氣溫", celsius)
+                )
+                .foregroundStyle(Color.primary.opacity(0.45))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                .accessibilityHidden(true)
             }
             ForEach(segments.indices, id: \.self) { index in
                 ForEach(segments[index]) { point in
@@ -293,7 +299,7 @@ struct ForecastPanel: View {
                         .accessibilityHidden(true)
 
                         PointMark(x: .value("時間", point.date), y: .value("氣溫", celsius))
-                            .symbolSize(hoveredPoint?.date == point.date ? 36 : 12)
+                            .symbolSize(12)
                             .foregroundStyle(.orange)
                             .accessibilityLabel(WeatherTime.hour(point.date))
                             .accessibilityValue("\(celsius.formatted()) 度")
@@ -307,7 +313,18 @@ struct ForecastPanel: View {
                     .accessibilityHidden(true)
             }
             ForEach(rain) { interval in
-                rainMarks(interval, start: start, end: end, baseline: rainBaseline, height: rainHeight)
+                let emphasis: RainEmphasis = if hoveredPoint == nil {
+                    .normal
+                } else if hoveredRainInterval?.id == interval.id {
+                    .highlighted
+                } else {
+                    .dimmed
+                }
+                rainMarks(
+                    interval, start: start, end: end,
+                    baseline: rainBaseline, height: rainHeight,
+                    emphasis: emphasis
+                )
             }
         }
         .chartXScale(domain: start...end, range: .plotDimension(padding: 16))
@@ -362,17 +379,43 @@ struct ForecastPanel: View {
                         }
 
                     if let hoveredPoint, let celsius = hoveredPoint.celsius,
-                       let rawX = proxy.position(forX: hoveredPoint.date) {
-                        let centerX = plotFrame.minX + rawX
-                        let halfBadge: CGFloat = hoveredRain != nil ? 62 : 44
-                        let clampedX = min(max(centerX, plotFrame.minX + halfBadge), max(plotFrame.minX + halfBadge, plotFrame.maxX - halfBadge))
+                       let rawX = proxy.position(forX: hoveredPoint.date),
+                       let rawY = proxy.position(forY: celsius) {
+                        let pointX = plotFrame.minX + rawX
+                        let pointY = plotFrame.minY + rawY
+
+                        // Glowing ring marker on top of the active point
+                        ZStack {
+                            Circle()
+                                .fill(Color.orange.opacity(0.28))
+                                .frame(width: 22, height: 22)
+                            Circle()
+                                .fill(Color.white)
+                                .frame(width: 11, height: 11)
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 7.5, height: 7.5)
+                        }
+                        .position(x: pointX, y: pointY)
+                        .allowsHitTesting(false)
+
+                        let halfBadge: CGFloat = hoveredRain != nil ? 58 : 42
+                        let clampedX = min(
+                            max(pointX, plotFrame.minX + halfBadge),
+                            max(plotFrame.minX + halfBadge, plotFrame.maxX - halfBadge)
+                        )
+                        let arrowOffset = min(max(pointX - clampedX, -(halfBadge - 12)), halfBadge - 12)
+                        let tooltipY = max(plotFrame.minY - 8, pointY - 36)
+
                         hoverTooltip(
                             date: hoveredPoint.date,
                             celsius: celsius,
                             rainPercent: hoveredRain,
-                            showDayPrefix: !isFullDay && !calendar.isDate(hoveredPoint.date, inSameDayAs: start)
+                            showDayPrefix: !isFullDay,
+                            arrowOffset: arrowOffset
                         )
-                        .position(x: clampedX, y: plotFrame.minY + 12)
+                        .fixedSize()
+                        .position(x: clampedX, y: tooltipY)
                         .allowsHitTesting(false)
                     }
                 }
@@ -387,35 +430,59 @@ struct ForecastPanel: View {
         .accessibilityLabel(accessibilityTitle)
     }
 
-    private func hoverTooltip(date: Date, celsius: Double, rainPercent: Int?, showDayPrefix: Bool) -> some View {
+    private func hoverTooltip(
+        date: Date, celsius: Double, rainPercent: Int?, showDayPrefix: Bool, arrowOffset: CGFloat
+    ) -> some View {
         let timeLabel = showDayPrefix
             ? "\(WeatherTime.monthDay(for: date)) \(WeatherTime.hour(date))"
             : WeatherTime.hour(date)
-        return HStack(spacing: 6) {
-            Text(timeLabel)
-                .foregroundStyle(.secondary)
-            Text("\(celsius.formatted(.number.precision(.fractionLength(0...1))))°C")
-                .fontWeight(.semibold)
-                .foregroundStyle(.orange)
-            if let rainPercent {
-                HStack(spacing: 2) {
-                    Image(systemName: "drop.fill")
-                        .font(.system(size: 8))
-                    Text("\(rainPercent)%")
+        return VStack(spacing: 0) {
+            VStack(spacing: 2) {
+                Text(timeLabel)
+                    .font(.caption2.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .fixedSize()
+                HStack(spacing: 6) {
+                    Text("\(celsius.formatted(.number.precision(.fractionLength(0...1))))°C")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .fixedSize()
+                    if let rainPercent {
+                        HStack(spacing: 2) {
+                            Image(systemName: "drop.fill")
+                                .font(.system(size: 9))
+                            Text("\(rainPercent)%")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                        .foregroundStyle(.blue)
+                        .fixedSize()
+                    }
                 }
-                .foregroundStyle(.blue)
+                .fixedSize()
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.5)
+            }
+
+            TooltipPointer()
+                .fill(.regularMaterial)
+                .frame(width: 10, height: 5)
+                .overlay {
+                    TooltipPointer()
+                        .stroke(Color.primary.opacity(0.16), lineWidth: 0.5)
+                }
+                .offset(x: arrowOffset, y: -0.5)
         }
-        .font(.caption2.monospacedDigit())
         .fixedSize()
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-        .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
-        }
-        .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+        .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
     }
 
     private static func plotFrame(in geometry: GeometryProxy, proxy: ChartProxy) -> CGRect {
@@ -459,9 +526,16 @@ struct ForecastPanel: View {
         return bottom...top
     }
 
+    private enum RainEmphasis {
+        case normal
+        case highlighted
+        case dimmed
+    }
+
     @ChartContentBuilder
     private func rainMarks(
-        _ interval: RainProbability, start: Date, end: Date, baseline: Double, height: Double
+        _ interval: RainProbability, start: Date, end: Date, baseline: Double, height: Double,
+        emphasis: RainEmphasis
     ) -> some ChartContent {
         let visibleStart = max(interval.start, start)
         let visibleEnd = min(interval.end, end)
@@ -474,6 +548,12 @@ struct ForecastPanel: View {
         let caption = interval.percent.map { "\($0)%" } ?? "—"
         let clipsNarrowEnd = visibleEnd < interval.end && width < 3_600
 
+        let barOpacity: Double = switch emphasis {
+        case .normal: 0.65
+        case .highlighted: 0.95
+        case .dimmed: 0.22
+        }
+
         if let percent = interval.percent, percent > 0 {
             RectangleMark(
                 xStart: .value("開始", visibleStart.addingTimeInterval(inset)),
@@ -481,7 +561,7 @@ struct ForecastPanel: View {
                 yStart: .value("降雨基線", baseline),
                 yEnd: .value("降雨比例", top)
             )
-            .foregroundStyle(Color.blue.opacity(0.65))
+            .foregroundStyle(Color.blue.opacity(barOpacity))
             .cornerRadius(3)
             .accessibilityHidden(true)
         }
@@ -492,12 +572,23 @@ struct ForecastPanel: View {
             .annotation(position: .top, spacing: width < 3_600 ? 12 : 3) {
                 if !clipsNarrowEnd {
                     Text(caption)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.primary)
+                        .font(.caption2.weight(emphasis == .highlighted ? .bold : .regular).monospacedDigit())
+                        .foregroundStyle(emphasis == .dimmed ? AnyShapeStyle(.secondary.opacity(0.55)) : AnyShapeStyle(.primary))
                         .fixedSize()
                 }
             }
             .accessibilityLabel(range)
             .accessibilityValue(value)
+    }
+}
+
+private struct TooltipPointer: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.closeSubpath()
+        return path
     }
 }
