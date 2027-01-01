@@ -42,7 +42,7 @@ App 啟動時以非互動方式讀取自己建立的 `tw.formosa-weather.app.cwa
 
 ## MVP 技術選型與資料流
 
-- 目前以 SwiftPM 建置 SwiftUI `MenuBarExtra`，最低部署目標為 macOS 13。建置腳本產生具 `LSUIElement` 的本機開發 App bundle。測試、建置與啟動指令見 [README](../README.md)。圖表使用 Swift Charts，目前位置使用 Core Location，開機啟動規劃使用 `SMAppService`。
+- 目前以 SwiftPM 建置 SwiftUI `MenuBarExtra`，最低部署目標為 macOS 13。建置腳本產生具 `LSUIElement` 的本機開發 App bundle。測試、建置與啟動指令見 [README](../README.md)。圖表使用 Swift Charts，目前位置使用 Core Location，登入時啟動使用 `SMAppService.mainApp`，只在使用者切換選項時變更系統登入項目。
 - 選單列用 SF Symbols。啟用溫度時，將圖示及實測溫度合成單一系統樣板圖像，讓 `MenuBarExtra` 顯示完整內容並沿用系統配色。使用者可在原生設定視窗選擇圖示與氣溫、僅氣溫或僅圖示。偏好保留在 UserDefaults，舊版開關會沿用。設定視窗用 AppKit 管理，內容使用 SwiftUI Form，共用天氣面板的狀態。
 - 原生選單列、Popover、定位及背景更新可參考 [WeatherDock](https://github.com/AlexStepanischev/WeatherDock) 的做法，介面與素材自行設計。
 - API 層用 URLSession 與 Codable 處理請求、CWA DTO 和錯誤。服務層負責地點解析、測站選擇、資料整合與快取。SwiftUI 讀取獨立的觀測、預報、地點及時間區間模型，再轉成畫面與圖表資料。測試有需要時可用小型 `WeatherProvider` protocol 作為資料層邊界。

@@ -15,6 +15,7 @@ struct WeatherSettingsView: View {
                     }
                 }
                 .pickerStyle(.radioGroup)
+                LaunchAtLoginSetting()
             }
 
             Section("地點") {
