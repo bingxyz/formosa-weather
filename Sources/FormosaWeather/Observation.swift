@@ -25,6 +25,13 @@ struct Observation: Sendable {
         let age = now.timeIntervalSince(date)
         return age >= -60 && age <= dataset.maximumAge
     }
+
+    /// Apparent temperature (°C) computed from station observations using the Steadman formula adopted by CWA.
+    var apparentTemperature: Double? {
+        guard let humidity, let windSpeed, (0...100).contains(humidity), windSpeed >= 0 else { return nil }
+        let vaporPressure = (humidity / 100.0) * 6.105 * exp((17.27 * temperature) / (237.7 + temperature))
+        return temperature + 0.33 * vaporPressure - 0.70 * windSpeed - 4.00
+    }
 }
 
 enum WeatherSymbol {

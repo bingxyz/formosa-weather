@@ -45,6 +45,27 @@ struct ObservationTests {
         #expect(WeatherSymbol.name(for: nil) == WeatherSymbol.unknown)
     }
 
+    @Test func computesApparentTemperatureFromStationMetricsAndReturnsNilWhenIncomplete() throws {
+        let complete = Observation(
+            stationID: "466920", stationName: "臺北", date: now, distance: 1_000,
+            temperature: 20.0, weather: "晴", humidity: 50, windSpeed: 2.0, dataset: .tenMinute
+        )
+        let apparent = try #require(complete.apparentTemperature)
+        #expect(abs(apparent - 18.44) < 0.05)
+
+        let missingHumidity = Observation(
+            stationID: "466920", stationName: "臺北", date: now, distance: 1_000,
+            temperature: 20.0, weather: "晴", humidity: nil, windSpeed: 2.0, dataset: .tenMinute
+        )
+        #expect(missingHumidity.apparentTemperature == nil)
+
+        let missingWind = Observation(
+            stationID: "466920", stationName: "臺北", date: now, distance: 1_000,
+            temperature: 20.0, weather: "晴", humidity: 50, windSpeed: nil, dataset: .tenMinute
+        )
+        #expect(missingWind.apparentTemperature == nil)
+    }
+
     private func parse(
         _ stations: [[String: Any]], dataset: ObservationDataset = .tenMinute
     ) throws -> Observation {

@@ -457,7 +457,21 @@ private struct WeatherPanel: View {
                     }
                     Spacer(minLength: 0)
                 }
-                HStack(spacing: 18) {
+                HStack(spacing: 14) {
+                    Label(
+                        observation.apparentTemperature.map {
+                            "體感 \($0.formatted(.number.precision(.fractionLength(1))))°"
+                        } ?? "體感 —",
+                        systemImage: "thermometer.medium"
+                    )
+                    .monospacedDigit()
+                    .help("依測站實測氣溫、相對濕度與風速計算（Steadman 體感公式）")
+                    .accessibilityLabel("體感溫度")
+                    .accessibilityValue(
+                        observation.apparentTemperature.map {
+                            "\($0.formatted(.number.precision(.fractionLength(1)))) 度"
+                        } ?? "無資料"
+                    )
                     Label(
                         observation.humidity.map { "\($0.formatted())%" } ?? "濕度無資料",
                         systemImage: "humidity"
