@@ -82,7 +82,7 @@ jobs:
 
           1. 下載下方 `Formosa-Weather-*-macos-arm64.zip` 並解壓縮。
           2. 將 `Formosa Weather.app` 拖曳至「應用程式（`/Applications`）」資料夾。
-          3. 首次開啟時，因本版本**尚未進行 Apple Developer ID 簽章與公證**，macOS Gatekeeper 會顯示未驗證警告。請前往「**系統設定 → 隱私權與安全性**」最下方針對 Formosa Weather 點選「**仍要打開**」。
+          3. 首次開啟時，因本版本**尚未進行 Apple Developer ID 簽章與公證**，macOS Gatekeeper 會顯示未驗證警告。請前往「**系統設定 → 隱私權與安全性**」最下方針對 Formosa Weather 點選「**強制打開**」（舊版系統顯示「仍要打開」）。
           4. 啟動後在選單列圖示點右鍵選「設定…」，輸入你的[中央氣象署開放資料 API Key](https://opendata.cwa.gov.tw/) 即可使用。
 
           > **更新提醒**：由於未具備 Apple Team ID 簽章，更新至新版本後首次啟動可能需要重新授權讀取鑰匙圈中的 API Key 一次。
