@@ -12,6 +12,7 @@ enum WeatherError: LocalizedError, Equatable {
     case http(Int)
     case invalidResponse
     case noObservation
+    case noForecast
 
     var errorDescription: String? {
         switch self {
@@ -25,6 +26,7 @@ enum WeatherError: LocalizedError, Equatable {
         case .http(let status): "中央氣象署回傳 HTTP \(status)。"
         case .invalidResponse: "無法讀取中央氣象署回應。"
         case .noObservation: "大安區附近沒有可用的近期氣溫觀測。"
+        case .noForecast: "中央氣象署目前沒有此地區的短期預報。"
         }
     }
 
@@ -58,14 +60,19 @@ struct CWAClient: Sendable {
     }
 
     private func fetch(_ dataset: ObservationDataset, key: String) async throws -> Observation {
+        let data = try await responseData(dataset: dataset.rawValue, key: key)
+        return try Self.parse(data, dataset: dataset, now: .now)
+    }
+
+    func responseData(dataset: String, key: String, filters: [URLQueryItem] = []) async throws -> Data {
         var url = URLComponents()
         url.scheme = "https"
         url.host = "opendata.cwa.gov.tw"
-        url.path = "/api/v1/rest/datastore/\(dataset.rawValue)"
+        url.path = "/api/v1/rest/datastore/\(dataset)"
         url.queryItems = [
             URLQueryItem(name: "Authorization", value: key),
             URLQueryItem(name: "format", value: "JSON")
-        ]
+        ] + filters
         guard let endpoint = url.url else { throw WeatherError.invalidResponse }
         let data: Data
         let response: URLResponse
@@ -83,7 +90,7 @@ struct CWAClient: Sendable {
         case 429: throw WeatherError.rateLimited
         default: throw WeatherError.http(response.statusCode)
         }
-        return try Self.parse(data, dataset: dataset, now: .now)
+        return data
     }
 
     static func parse(_ data: Data, dataset: ObservationDataset, now: Date) throws -> Observation {
@@ -196,7 +203,7 @@ private struct ObservationResponse: Decodable {
     }
 }
 
-private struct FieldNumber: Decodable {
+struct FieldNumber: Decodable {
     let value: Double?
 
     init(from decoder: Decoder) throws {

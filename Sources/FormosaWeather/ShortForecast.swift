@@ -1,0 +1,44 @@
+import Foundation
+
+struct ForecastTemperature: Identifiable, Sendable {
+    let date: Date
+    let celsius: Double?
+    var id: Date { date }
+}
+
+struct ShortForecast: Sendable {
+    let temperatures: [ForecastTemperature]
+
+    func temperatureSegments(from start: Date, through end: Date) -> [[ForecastTemperature]] {
+        var segments: [[ForecastTemperature]] = []
+        var segment: [ForecastTemperature] = []
+        for point in temperatures where (start...end).contains(point.date) {
+            if point.celsius == nil || segment.last.map({ point.date.timeIntervalSince($0.date) > 3_601 }) == true {
+                if !segment.isEmpty { segments.append(segment) }
+                segment = []
+            }
+            if point.celsius != nil { segment.append(point) }
+        }
+        if !segment.isEmpty { segments.append(segment) }
+        return segments
+    }
+}
+
+enum WeatherTime {
+    static let timeZone = TimeZone(identifier: "Asia/Taipei")!
+
+    static func nextForecastRefresh(after date: Date) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        // Give the published forecast ten minutes to reach the API.
+        return [5, 11, 17, 23].compactMap { hour in
+            calendar.nextDate(after: date, matching: DateComponents(hour: hour, minute: 40), matchingPolicy: .nextTime)
+        }.min() ?? date.addingTimeInterval(21_600)
+    }
+
+    static func hour(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(
+            locale: Locale(identifier: "zh_TW"), timeZone: timeZone
+        ).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+    }
+}

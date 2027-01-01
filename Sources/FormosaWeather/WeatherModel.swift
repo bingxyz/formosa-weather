@@ -6,6 +6,8 @@ import OSLog
 @MainActor
 final class WeatherModel: ObservableObject {
     @Published private(set) var observation: Observation?
+    @Published private(set) var forecast: ShortForecast?
+    @Published private(set) var forecastError: WeatherError?
     @Published private(set) var error: WeatherError?
     @Published private(set) var isBusy = false
     @Published private(set) var hasKey = false
@@ -15,6 +17,7 @@ final class WeatherModel: ObservableObject {
     private var apiKey: String?
     private var scheduledRefresh: Task<Void, Never>?
     private var lastAttempt: Date?
+    private var nextForecastAttempt: Date?
     private var rateLimitUntil: Date?
     private var wakeNotification: AnyCancellable?
 
@@ -39,7 +42,7 @@ final class WeatherModel: ObservableObject {
         isBusy = true
         Task {
             defer { isBusy = false }
-            await fetchObservation(using: apiKey)
+            await fetchWeather(using: apiKey)
         }
     }
 
@@ -59,8 +62,11 @@ final class WeatherModel: ObservableObject {
                 apiKey = key
                 hasKey = true
                 observation = nil
+                forecast = nil
+                forecastError = nil
+                nextForecastAttempt = nil
                 rateLimitUntil = nil
-                await fetchObservation(using: key)
+                await fetchWeather(using: key)
             } catch {
                 self.error = .keychain
             }
@@ -77,6 +83,9 @@ final class WeatherModel: ObservableObject {
                 try await Task.detached { try APIKeyStore.remove() }.value
                 apiKey = nil
                 observation = nil
+                forecast = nil
+                forecastError = nil
+                nextForecastAttempt = nil
                 error = .missingKey
                 hasKey = false
                 lastAttempt = nil
@@ -97,7 +106,7 @@ final class WeatherModel: ObservableObject {
                 let key = try await Task.detached { try APIKeyStore.read(allowInteraction: allowInteraction) }.value
                 apiKey = key
                 hasKey = true
-                await fetchObservation(using: key)
+                await fetchWeather(using: key)
             } catch let failure as WeatherError {
                 error = failure
                 hasKey = failure == .keychainAccessRequired
@@ -105,6 +114,27 @@ final class WeatherModel: ObservableObject {
             } catch {
                 self.error = .keychain
             }
+        }
+    }
+
+    private func fetchWeather(using key: String) async {
+        async let forecastUpdate: Void = updateForecast(using: key)
+        await fetchObservation(using: key)
+        await forecastUpdate
+    }
+
+    private func updateForecast(using key: String) async {
+        guard nextForecastAttempt.map({ $0 <= .now }) ?? true else { return }
+        do {
+            forecast = try await client.shortForecast(key: key)
+            forecastError = nil
+            nextForecastAttempt = WeatherTime.nextForecastRefresh(after: .now)
+        } catch let failure as WeatherError {
+            forecastError = failure
+            nextForecastAttempt = Date.now.addingTimeInterval(failure == .rateLimited ? 1_800 : 600)
+        } catch {
+            forecastError = .invalidResponse
+            nextForecastAttempt = Date.now.addingTimeInterval(600)
         }
     }
 

@@ -111,6 +111,11 @@ private struct WeatherPanel: View {
                     .foregroundStyle(.secondary)
             }
 
+            if model.hasKey && model.error != .keychainAccessRequired {
+                Divider()
+                ForecastPanel(forecast: model.forecast, error: model.forecastError, isLoading: model.isBusy)
+            }
+
             if let error = model.error {
                 Text(error.localizedDescription)
                     .font(.callout)
