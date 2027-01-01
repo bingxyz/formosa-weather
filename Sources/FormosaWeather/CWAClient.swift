@@ -25,7 +25,7 @@ enum WeatherError: LocalizedError, Equatable {
         case .timeout: "中央氣象署回應逾時，請稍後再試。"
         case .http(let status): "中央氣象署回傳 HTTP \(status)。"
         case .invalidResponse: "無法讀取中央氣象署回應。"
-        case .noObservation: "大安區附近沒有可用的近期氣溫觀測。"
+        case .noObservation: "此地區附近沒有可用的近期氣溫觀測。"
         case .noForecast: "中央氣象署目前沒有此地區的短期預報。"
         }
     }
@@ -39,8 +39,9 @@ enum WeatherError: LocalizedError, Equatable {
     }
 }
 
-struct CWAClient: Sendable {
+actor CWAClient {
     private let session: URLSession
+    private var observationData: [ObservationDataset: (data: Data, fetchedAt: Date)] = [:]
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -51,17 +52,28 @@ struct CWAClient: Sendable {
         session = URLSession(configuration: configuration, delegate: RejectRedirects(), delegateQueue: nil)
     }
 
-    func observation(key: String) async throws -> Observation {
+    func observation(key: String, region: WeatherRegion, bypassCache: Bool = false) async throws -> Observation {
         do {
-            return try await fetch(.tenMinute, key: key)
+            return try await fetch(.tenMinute, key: key, region: region, bypassCache: bypassCache)
         } catch let error as WeatherError where error.permitsHourlyFallback {
-            return try await fetch(.hourly, key: key)
+            return try await fetch(.hourly, key: key, region: region, bypassCache: bypassCache)
         }
     }
 
-    private func fetch(_ dataset: ObservationDataset, key: String) async throws -> Observation {
-        let data = try await responseData(dataset: dataset.rawValue, key: key)
-        return try Self.parse(data, dataset: dataset, now: .now)
+    private func fetch(
+        _ dataset: ObservationDataset, key: String, region: WeatherRegion, bypassCache: Bool
+    ) async throws -> Observation {
+        let now = Date.now
+        let lifetime: TimeInterval = dataset == .tenMinute ? 600 : 3_600
+        let data: Data
+        if let cached = observationData[dataset], !bypassCache,
+           (0..<lifetime).contains(now.timeIntervalSince(cached.fetchedAt)) {
+            data = cached.data
+        } else {
+            data = try await responseData(dataset: dataset.rawValue, key: key)
+            observationData[dataset] = (data, .now)
+        }
+        return try Self.parse(data, dataset: dataset, now: .now, region: region)
     }
 
     func responseData(dataset: String, key: String, filters: [URLQueryItem] = []) async throws -> Data {
@@ -93,11 +105,13 @@ struct CWAClient: Sendable {
         return data
     }
 
-    static func parse(_ data: Data, dataset: ObservationDataset, now: Date) throws -> Observation {
+    static func parse(
+        _ data: Data, dataset: ObservationDataset, now: Date, region: WeatherRegion = .daan
+    ) throws -> Observation {
         guard let response = try? JSONDecoder().decode(ObservationResponse.self, from: data),
               response.success == "true" else { throw WeatherError.invalidResponse }
 
-        let reference = CLLocation(latitude: Daan.latitude, longitude: Daan.longitude)
+        let reference = CLLocation(latitude: region.latitude, longitude: region.longitude)
         let clock = ISO8601DateFormatter()
         let fractionalClock = ISO8601DateFormatter()
         fractionalClock.formatOptions.insert(.withFractionalSeconds)
@@ -115,7 +129,7 @@ struct CWAClient: Sendable {
             else { return nil }
 
             let distance = reference.distance(from: CLLocation(latitude: latitude, longitude: longitude))
-            guard distance <= Daan.maximumDistance else { return nil }
+            guard distance <= WeatherRegion.maximumStationDistance else { return nil }
 
             let weather = elements.weather?.trimmingCharacters(in: .whitespacesAndNewlines)
             let observation = Observation(

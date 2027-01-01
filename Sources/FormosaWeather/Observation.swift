@@ -1,4 +1,3 @@
-import CoreLocation
 import Foundation
 
 struct Observation: Sendable {
@@ -40,11 +39,4 @@ enum ObservationDataset: String, Sendable {
         case .hourly: 90 * 60
         }
     }
-}
-
-enum Daan {
-    static let name = "臺北市大安區"
-    static let latitude = 25.028247
-    static let longitude = 121.526401
-    static let maximumDistance = 15_000.0
 }

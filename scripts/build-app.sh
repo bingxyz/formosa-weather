@@ -7,8 +7,9 @@ cd "$project_dir"
 swift build
 binary_dir="$(swift build --show-bin-path)"
 app="$project_dir/build/Formosa Weather.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary_dir/FormosaWeather" "$app/Contents/MacOS/FormosaWeather"
+cp -R "$binary_dir/FormosaWeather_FormosaWeather.bundle" "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">

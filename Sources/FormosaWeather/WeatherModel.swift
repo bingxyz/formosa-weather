@@ -5,6 +5,8 @@ import OSLog
 
 @MainActor
 final class WeatherModel: ObservableObject {
+    @Published private(set) var region = UserDefaults.standard.string(forKey: "selectedDistrict")
+        .flatMap(RegionCatalog.region(id:)) ?? .daan
     @Published private(set) var observation: Observation?
     @Published private(set) var forecast: ShortForecast?
     @Published private(set) var forecastError: WeatherError?
@@ -12,12 +14,18 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var hasKey = false
 
-    private let client = CWAClient()
+    private var client = CWAClient()
     private let logger = Logger(subsystem: "tw.formosa-weather.app", category: "Observations")
     private var apiKey: String?
     private var scheduledRefresh: Task<Void, Never>?
     private var lastAttempt: Date?
-    private var nextForecastAttempt: Date?
+    private var forecastCache: [String: ForecastEntry] = [:]
+
+    private struct ForecastEntry {
+        var forecast: ShortForecast?
+        var error: WeatherError?
+        let nextAttempt: Date
+    }
     private var rateLimitUntil: Date?
     private var wakeNotification: AnyCancellable?
 
@@ -42,7 +50,22 @@ final class WeatherModel: ObservableObject {
         isBusy = true
         Task {
             defer { isBusy = false }
-            await fetchWeather(using: apiKey)
+            await fetchWeather(using: apiKey, bypassObservationCache: manual)
+        }
+    }
+
+    func selectRegion(_ selection: WeatherRegion) {
+        guard selection != region else { return }
+        region = selection
+        UserDefaults.standard.set(selection.id, forKey: "selectedDistrict")
+        observation = nil
+        setDisplayedForecast(forecastCache[selection.id])
+        if apiKey != nil {
+            lastAttempt = nil
+            if rateLimitUntil.map({ $0 <= .now }) ?? true {
+                error = nil
+                refresh()
+            }
         }
     }
 
@@ -64,7 +87,8 @@ final class WeatherModel: ObservableObject {
                 observation = nil
                 forecast = nil
                 forecastError = nil
-                nextForecastAttempt = nil
+                forecastCache.removeAll()
+                client = CWAClient()
                 rateLimitUntil = nil
                 await fetchWeather(using: key)
             } catch {
@@ -85,7 +109,8 @@ final class WeatherModel: ObservableObject {
                 observation = nil
                 forecast = nil
                 forecastError = nil
-                nextForecastAttempt = nil
+                forecastCache.removeAll()
+                client = CWAClient()
                 error = .missingKey
                 hasKey = false
                 lastAttempt = nil
@@ -117,40 +142,63 @@ final class WeatherModel: ObservableObject {
         }
     }
 
-    private func fetchWeather(using key: String) async {
-        async let forecastUpdate: Void = updateForecast(using: key)
-        await fetchObservation(using: key)
-        await forecastUpdate
-    }
-
-    private func updateForecast(using key: String) async {
-        guard nextForecastAttempt.map({ $0 <= .now }) ?? true else { return }
-        do {
-            forecast = try await client.shortForecast(key: key)
-            forecastError = nil
-            nextForecastAttempt = WeatherTime.nextForecastRefresh(after: .now)
-        } catch let failure as WeatherError {
-            forecastError = failure
-            nextForecastAttempt = Date.now.addingTimeInterval(failure == .rateLimited ? 1_800 : 600)
-        } catch {
-            forecastError = .invalidResponse
-            nextForecastAttempt = Date.now.addingTimeInterval(600)
+    private func fetchWeather(using key: String, bypassObservationCache: Bool = false) async {
+        var bypassCache = bypassObservationCache
+        while true {
+            let target = region
+            async let forecastUpdate: Void = updateForecast(using: key, for: target)
+            await fetchObservation(using: key, for: target, bypassCache: bypassCache)
+            await forecastUpdate
+            guard target != region, apiKey != nil, rateLimitUntil.map({ $0 <= .now }) ?? true else { return }
+            bypassCache = false
         }
     }
 
-    private func fetchObservation(using key: String) async {
+    private func updateForecast(using key: String, for target: WeatherRegion) async {
+        let previous = forecastCache[target.id]
+        guard previous.map({ $0.nextAttempt <= .now }) ?? true else { return }
+        let entry: ForecastEntry
+        do {
+            let latest = try await client.shortForecast(key: key, region: target)
+            entry = ForecastEntry(
+                forecast: latest, error: nil, nextAttempt: WeatherTime.nextForecastRefresh(after: .now)
+            )
+        } catch let failure as WeatherError {
+            entry = ForecastEntry(
+                forecast: previous?.forecast, error: failure,
+                nextAttempt: Date.now.addingTimeInterval(failure == .rateLimited ? 1_800 : 600)
+            )
+        } catch {
+            entry = ForecastEntry(
+                forecast: previous?.forecast, error: .invalidResponse, nextAttempt: Date.now.addingTimeInterval(600)
+            )
+        }
+        forecastCache[target.id] = entry
+        if target == region { setDisplayedForecast(entry) }
+    }
+
+    private func setDisplayedForecast(_ entry: ForecastEntry?) {
+        forecast = entry?.forecast
+        forecastError = entry?.error
+    }
+
+    private func fetchObservation(using key: String, for target: WeatherRegion, bypassCache: Bool) async {
         scheduledRefresh?.cancel()
         lastAttempt = .now
         do {
-            let latest = try await client.observation(key: key)
-            observation = latest
-            error = nil
+            let latest = try await client.observation(key: key, region: target, bypassCache: bypassCache)
+            if target == region {
+                observation = latest
+                error = nil
+                logger.info("Loaded station \(latest.stationID, privacy: .public)")
+            }
             rateLimitUntil = nil
-            logger.info("Loaded station \(latest.stationID, privacy: .public)")
             scheduleRefresh(after: 600)
         } catch let failure as WeatherError {
-            error = failure
-            logger.info("\(failure.localizedDescription, privacy: .public)")
+            if target == region || failure == .unauthorized || failure == .rateLimited {
+                error = failure
+                logger.info("\(failure.localizedDescription, privacy: .public)")
+            }
             switch failure {
             case .unauthorized:
                 apiKey = nil
@@ -161,7 +209,7 @@ final class WeatherModel: ObservableObject {
                 scheduleRefresh(after: 600)
             }
         } catch {
-            self.error = .invalidResponse
+            if target == region { self.error = .invalidResponse }
             scheduleRefresh(after: 600)
         }
     }

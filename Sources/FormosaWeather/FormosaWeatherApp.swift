@@ -46,6 +46,7 @@ private struct WeatherMenuLabel: View {
 private struct WeatherPanel: View {
     @ObservedObject var model: WeatherModel
     @State private var editingKey = false
+    @State private var choosingRegion = false
     @State private var keyDraft = ""
     @State private var showingRemoval = false
 
@@ -53,6 +54,13 @@ private struct WeatherPanel: View {
         VStack(alignment: .leading, spacing: 14) {
             if editingKey {
                 keySettings
+            } else if choosingRegion {
+                RegionPicker(region: model.region) { region in
+                    model.selectRegion(region)
+                    choosingRegion = false
+                } onCancel: {
+                    choosingRegion = false
+                }
             } else {
                 weatherContent
             }
@@ -68,8 +76,19 @@ private struct WeatherPanel: View {
     private var weatherContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Text(Daan.name)
-                    .font(.headline)
+                Button {
+                    choosingRegion = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(model.region.name)
+                            .font(.headline)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("切換地區")
+                .accessibilityLabel("切換地區：\(model.region.name)")
                 Spacer()
                 if model.isBusy {
                     ProgressView()
@@ -197,7 +216,7 @@ private struct WeatherPanel: View {
                 .font(.callout)
                 VStack(alignment: .leading, spacing: 3) {
                     let kilometers = (observation.distance / 1_000).formatted(.number.precision(.fractionLength(1)))
-                    Text("\(observation.stationName)站 · 距大安區代表點 \(kilometers) 公里")
+                    Text("\(observation.stationName)站 · 距\(model.region.district)代表點 \(kilometers) 公里")
                     Text("中央氣象署 · 觀測於 \(observationTime(observation.date))")
                 }
                 .font(.caption)

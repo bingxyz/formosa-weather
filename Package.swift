@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [.executable(name: "FormosaWeather", targets: ["FormosaWeather"])],
     targets: [
-        .executableTarget(name: "FormosaWeather"),
+        .executableTarget(name: "FormosaWeather", resources: [.process("Resources")]),
         .testTarget(name: "FormosaWeatherTests", dependencies: ["FormosaWeather"])
     ]
 )

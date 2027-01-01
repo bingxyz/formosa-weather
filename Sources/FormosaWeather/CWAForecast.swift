@@ -1,12 +1,12 @@
 import Foundation
 
 extension CWAClient {
-    func shortForecast(key: String) async throws -> ShortForecast {
-        let data = try await responseData(dataset: "F-D0047-061", key: key, filters: [
-            URLQueryItem(name: "LocationName", value: "大安區"),
+    func shortForecast(key: String, region: WeatherRegion) async throws -> ShortForecast {
+        let data = try await responseData(dataset: region.dataset, key: key, filters: [
+            URLQueryItem(name: "LocationName", value: region.district),
             URLQueryItem(name: "ElementName", value: "溫度,3小時降雨機率")
         ])
-        return try Self.parseShortForecast(data, geocode: "63000030")
+        return try Self.parseShortForecast(data, geocode: region.id)
     }
 
     static func parseShortForecast(_ data: Data, geocode: String) throws -> ShortForecast {
