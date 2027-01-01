@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @main
@@ -6,26 +7,169 @@ struct FormosaWeatherApp: App {
     @NSApplicationDelegateAdaptor(WeatherAppDelegate.self) private var delegate
 
     var body: some Scene {
-        MenuBarExtra {
-            WeatherPanel(model: delegate.model, openSettings: delegate.showSettings, openAbout: delegate.showAbout)
-        } label: {
-            WeatherMenuLabel(model: delegate.model, renderer: delegate.menuBarLabelImage)
-        }
-        .menuBarExtraStyle(.window)
+        Settings { EmptyView() }
     }
 }
 
 @MainActor
-final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     let model = WeatherModel()
     let menuBarLabelImage = MenuBarLabelImage()
+    private var statusItem: NSStatusItem?
+    private var popover: NSPopover?
     private var settingsWindow: NSWindow?
+    private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        setupStatusItem()
+        setupPopover()
+        observeMenuBarUpdates()
         model.start()
+        updateStatusItem()
+    }
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(handleStatusItemClick(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.setAccessibilityLabel("Formosa Weather")
+        }
+        statusItem = item
+    }
+
+    private func setupPopover() {
+        let contentView = WeatherPanel(
+            model: model,
+            openSettings: { [weak self] in self?.showSettings() }
+        )
+        let hostingController = NSHostingController(rootView: contentView)
+        hostingController.sizingOptions = .preferredContentSize
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentViewController = hostingController
+        self.popover = popover
+    }
+
+    private func observeMenuBarUpdates() {
+        model.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateStatusItem()
+            }
+            .store(in: &cancellables)
+
+        Timer.publish(every: 60, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] _ in
+                self?.updateStatusItem()
+            }
+            .store(in: &cancellables)
+    }
+
+    private func updateStatusItem() {
+        guard let button = statusItem?.button else { return }
+        let observation = model.observation
+        let isCurrent = observation?.isFresh(at: .now) == true && model.error == nil
+        let needsKey = !model.hasKey
+            || model.error == .missingKey
+            || model.error == .keychainAccessRequired
+            || model.error == .unauthorized
+        let fallbackSymbol = needsKey ? MenuBarLabelImage.cloudQuestionmarkSymbol : "cloud"
+        let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? fallbackSymbol
+        let temperature = observation.map { "\($0.temperature.formatted(.number.precision(.fractionLength(0))))°" }
+        let content = model.menuBarDisplay.content(symbol: symbol, temperature: temperature, isCurrent: isCurrent)
+
+        button.image = menuBarLabelImage.image(
+            symbol: content.symbol,
+            temperature: content.temperature,
+            style: model.menuBarColorStyle
+        )
+        button.imagePosition = .imageOnly
+        button.setAccessibilityValue(temperature.map { isCurrent ? "實測氣溫 \($0)" : "上次實測氣溫 \($0)" } ?? "")
+    }
+
+    @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let isRightClick = event?.type == .rightMouseUp
+            || (event?.type == .leftMouseUp && event?.modifierFlags.contains(.control) == true)
+
+        if isRightClick {
+            popover?.performClose(nil)
+            showContextMenu()
+        } else {
+            togglePopover(relativeTo: sender)
+        }
+    }
+
+    private func togglePopover(relativeTo button: NSStatusBarButton) {
+        guard let popover else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            activate()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    private func showContextMenu() {
+        guard let statusItem, let button = statusItem.button else { return }
+        let menu = NSMenu()
+        menu.delegate = self
+
+        let refreshItem = NSMenuItem(title: "重新整理", action: #selector(refreshWeather), keyEquivalent: "r")
+        refreshItem.target = self
+        refreshItem.isEnabled = model.canRefresh
+        refreshItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+        menu.addItem(refreshItem)
+
+        let settingsItem = NSMenuItem(title: "設定…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
+        settingsItem.target = self
+        settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
+        let aboutItem = NSMenuItem(title: "關於 Formosa Weather", action: #selector(openAboutFromMenu), keyEquivalent: "")
+        aboutItem.target = self
+        aboutItem.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
+        menu.addItem(aboutItem)
+
+        let quitItem = NSMenuItem(title: "結束 Formosa Weather", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+        button.performClick(nil)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        statusItem?.menu = nil
+    }
+
+    @objc private func refreshWeather() {
+        model.refresh(manual: true)
+    }
+
+    @objc private func openSettingsFromMenu() {
+        showSettings()
+    }
+
+    @objc private func openAboutFromMenu() {
+        showAbout()
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
     }
 
     func showSettings() {
+        popover?.performClose(nil)
         let window: NSWindow
         if let settingsWindow {
             window = settingsWindow
@@ -46,6 +190,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     func showAbout() {
+        popover?.performClose(nil)
         activate()
         NSApp.orderFrontStandardAboutPanel(nil)
     }
@@ -63,31 +208,9 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 }
 
-private struct WeatherMenuLabel: View {
-    @ObservedObject var model: WeatherModel
-    let renderer: MenuBarLabelImage
-
-    var body: some View {
-        let observation = model.observation
-        let isCurrent = observation?.isFresh(at: .now) == true && model.error == nil
-        let needsKey = !model.hasKey
-            || model.error == .missingKey
-            || model.error == .keychainAccessRequired
-            || model.error == .unauthorized
-        let fallbackSymbol = needsKey ? MenuBarLabelImage.cloudQuestionmarkSymbol : "cloud"
-        let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? fallbackSymbol
-        let temperature = observation.map { "\($0.temperature.formatted(.number.precision(.fractionLength(0))))°" }
-        let content = model.menuBarDisplay.content(symbol: symbol, temperature: temperature, isCurrent: isCurrent)
-        Image(nsImage: renderer.image(symbol: content.symbol, temperature: content.temperature, style: model.menuBarColorStyle))
-            .accessibilityLabel("Formosa Weather")
-            .accessibilityValue(temperature.map { isCurrent ? "實測氣溫 \($0)" : "上次實測氣溫 \($0)" } ?? "")
-    }
-}
-
 private struct WeatherPanel: View {
     @ObservedObject var model: WeatherModel
     let openSettings: () -> Void
-    let openAbout: () -> Void
     @State private var choosingRegion = false
     @State private var selectedForecastDate: Date?
 
@@ -113,7 +236,6 @@ private struct WeatherPanel: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(width: 356, alignment: .leading)
-        .background(.regularMaterial)
     }
 
     private var weatherContent: some View {
@@ -154,25 +276,12 @@ private struct WeatherPanel: View {
                 .help("重新整理")
                 .accessibilityLabel("重新整理")
 
-                Menu {
-                    Button(action: openSettings) { Label("設定…", systemImage: "gearshape") }
-                        .keyboardShortcut(",", modifiers: .command)
-                    Divider()
-                    Button(action: openAbout) { Label("關於 Formosa Weather", systemImage: "info.circle") }
-                    Divider()
-                    Button {
-                        NSApp.terminate(nil)
-                    } label: {
-                        Label("結束 Formosa Weather", systemImage: "power")
-                    }
-                    .keyboardShortcut("q", modifiers: .command)
-                } label: {
+                Button(action: openSettings) {
                     Image(systemName: "gearshape")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("設定")
+                .buttonStyle(.borderless)
+                .keyboardShortcut(",", modifiers: .command)
+                .help("設定…")
                 .accessibilityLabel("設定")
             }
 
