@@ -115,8 +115,8 @@ struct WeeklyForecastPanel: View {
             let centerX = proxy.size.width / 2
             let span = bounds.upperBound - bounds.lowerBound
             let minBar: CGFloat = 3
-            let highY = day.high.map { trackTop + trackHeight * (bounds.upperBound - $0) / span } ?? trackTop
-            let lowY = day.low.map { trackTop + trackHeight * (bounds.upperBound - $0) / span } ?? trackTop + trackHeight
+            let highY: CGFloat = day.high.map { trackTop + trackHeight * CGFloat((bounds.upperBound - $0) / span) } ?? trackTop
+            let lowY: CGFloat = day.low.map { trackTop + trackHeight * CGFloat((bounds.upperBound - $0) / span) } ?? (trackTop + trackHeight)
             ZStack(alignment: .topLeading) {
                 Capsule()
                     .fill(Color.primary.opacity(0.08))

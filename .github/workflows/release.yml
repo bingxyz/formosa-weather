@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Run offline unit tests
+        run: ./scripts/test.sh
+
+      - name: Build release app bundle
+        env:
+          FORMOSA_BUILD_CONFIGURATION: release
+          FORMOSA_VERSION: ${{ steps.meta.outputs.version }}
+        run: ./scripts/build-app.sh
+
+      - name: Package macOS zip archive
+        run: |
+          ARCHIVE="Formosa-Weather-${{ steps.meta.outputs.version }}-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "build/Formosa Weather.app" "build/${ARCHIVE}"
+          (cd build && shasum -a 256 "${ARCHIVE}" > SHA256SUMS.txt)
+          echo "archive=build/${ARCHIVE}" >> "$GITHUB_ENV"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          cat > build/release-notes.md <<'NOTES'
+          ## 安裝方式（Apple Silicon / macOS 13 以上）
+
+          1. 下載下方 `Formosa-Weather-*-macos-arm64.zip` 並解壓縮。
+          2. 將 `Formosa Weather.app` 拖曳至「應用程式（`/Applications`）」資料夾。
+          3. 首次開啟時，因本版本**尚未進行 Apple Developer ID 簽章與公證**，macOS Gatekeeper 會顯示未驗證警告。請前往「**系統設定 → 隱私權與安全性**」最下方針對 Formosa Weather 點選「**仍要打開**」。
+          4. 啟動後在選單列圖示點右鍵選「設定…」，輸入你的[中央氣象署開放資料 API Key](https://opendata.cwa.gov.tw/) 即可使用。
+
+          > **更新提醒**：由於未具備 Apple Team ID 簽章，更新至新版本後首次啟動可能需要重新授權讀取鑰匙圈中的 API Key 一次。
+          NOTES
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${archive}" build/SHA256SUMS.txt --clobber
+          else
+            gh release create "${TAG}" "${archive}" build/SHA256SUMS.txt \
+              --title "Formosa Weather ${TAG}" \
+              --notes-file build/release-notes.md
+          fi

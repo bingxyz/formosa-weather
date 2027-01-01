@@ -262,7 +262,7 @@ final class WeatherModel: ObservableObject {
         if target == region { setDisplayedWeek(entry) }
     }
 
-    private func refreshedForecast<Value>(
+    private func refreshedForecast<Value: Sendable>(
         previous: ForecastEntry<Value>?, fetch: () async throws -> Value
     ) async -> ForecastEntry<Value> {
         if let previous, previous.nextAttempt > .now { return previous }
