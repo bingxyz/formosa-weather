@@ -12,7 +12,7 @@ App 的最低部署目標為 macOS 13，建置需支援 Swift 6 的工具鏈。�
 open "build/Formosa Weather.app"
 ```
 
-開啟後，從 macOS 選單列點選溫度或溫度計圖示。可在面板的「API Key 設定」輸入金鑰並驗證。App 啟動時會靜默讀取既有的 `formosa-weather.cwa` 鑰匙圈項目。如果該項目需要額外授權，面板會顯示「從鑰匙圈讀取 API Key」，由使用者決定是否開啟系統授權視窗。 [中央氣象署開放資料平台與金鑰申請](https://opendata.cwa.gov.tw/)
+開啟後，從 macOS 選單列點選溫度或溫度計圖示。可在面板右上角齒輪選單的「API Key 設定」輸入金鑰並驗證。App 啟動時會靜默讀取既有的 `formosa-weather.cwa` 鑰匙圈項目。如果該項目需要額外授權，齒輪選單會顯示「從鑰匙圈讀取 API Key」，由使用者決定是否開啟系統授權視窗。 [中央氣象署開放資料平台與金鑰申請](https://opendata.cwa.gov.tw/)
 
 ## 資料與隱私
 

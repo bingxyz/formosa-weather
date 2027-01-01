@@ -51,7 +51,23 @@ private struct WeatherPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            if editingKey {
+                keySettings
+            } else {
+                weatherContent
+            }
+        }
+        .controlSize(.small)
+        .padding(16)
+        .frame(width: 330, alignment: .leading)
+        .confirmationDialog("移除中央氣象署 API Key？", isPresented: $showingRemoval, titleVisibility: .visible) {
+            Button("移除金鑰", role: .destructive) { model.removeKey() }
+        }
+    }
+
+    private var weatherContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
                 Text(Daan.name)
                     .font(.headline)
                 Spacer()
@@ -68,6 +84,24 @@ private struct WeatherPanel: View {
                 .disabled(!model.canRefresh)
                 .help("重新整理")
                 .accessibilityLabel("重新整理")
+
+                Menu {
+                    Button("API Key 設定") { editingKey = true }
+                    if model.error == .keychainAccessRequired {
+                        Button("從鑰匙圈讀取 API Key") { model.authorizeStoredKey() }
+                            .disabled(model.isBusy)
+                    }
+                    Button("移除金鑰", role: .destructive) { showingRemoval = true }
+                        .disabled(!model.hasKey || model.isBusy)
+                    Divider()
+                    Button("結束 Formosa Weather") { NSApp.terminate(nil) }
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("設定")
+                .accessibilityLabel("設定")
             }
 
             if let observation = model.observation {
@@ -81,50 +115,35 @@ private struct WeatherPanel: View {
                 Text(error.localizedDescription)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-            }
-
-            if model.error == .keychainAccessRequired && !editingKey {
-                Button("從鑰匙圈讀取 API Key") { model.authorizeStoredKey() }
-                    .disabled(model.isBusy)
-            }
-
-            Divider()
-
-            if editingKey || model.error == .missingKey {
-                VStack(alignment: .leading, spacing: 8) {
-                    SecureField("中央氣象署 API Key", text: $keyDraft)
-                        .onSubmit(saveKey)
-                    HStack {
-                        Button("儲存並驗證", action: saveKey)
-                            .disabled(model.isBusy || keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        if editingKey {
-                            Button("取消") {
-                                editingKey = false
-                                keyDraft = ""
-                            }
-                        }
-                        Spacer()
-                        Link("申請 API Key", destination: URL(string: "https://opendata.cwa.gov.tw/")!)
-                    }
+                if error == .missingKey || error == .keychainAccessRequired {
+                    Text("請開啟右上角的齒輪選單。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-            }
-            HStack {
-                if !editingKey && model.error != .missingKey {
-                    Button("API Key 設定") { editingKey = true }
-                }
-                if model.hasKey && !editingKey {
-                    Button("移除金鑰", role: .destructive) { showingRemoval = true }
-                        .disabled(model.isBusy)
-                }
-                Spacer()
-                Button("結束") { NSApp.terminate(nil) }
             }
         }
-        .controlSize(.small)
-        .padding(16)
-        .frame(width: 330, alignment: .leading)
-        .confirmationDialog("移除中央氣象署 API Key？", isPresented: $showingRemoval, titleVisibility: .visible) {
-            Button("移除金鑰", role: .destructive) { model.removeKey() }
+    }
+
+    private var keySettings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button {
+                    editingKey = false
+                    keyDraft = ""
+                } label: {
+                    Label("返回天氣", systemImage: "chevron.left")
+                }
+                Spacer()
+                Text("API Key 設定").font(.headline)
+            }
+            SecureField("中央氣象署 API Key", text: $keyDraft)
+                .onSubmit(saveKey)
+            HStack {
+                Button("儲存並驗證", action: saveKey)
+                    .disabled(model.isBusy || keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Spacer()
+                Link("申請 API Key", destination: URL(string: "https://opendata.cwa.gov.tw/")!)
+            }
         }
     }
 
