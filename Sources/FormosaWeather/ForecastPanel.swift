@@ -9,6 +9,7 @@ struct ForecastPanel: View {
     let isLoading: Bool
     @Binding var selectedDate: Date?
     @AppStorage("shortForecastHours") private var hours = 24
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isHoveringReturn = false
     @State private var hoveredDate: Date?
 
@@ -387,19 +388,26 @@ struct ForecastPanel: View {
             minimum: minimum, maximum: maximum, rainBaseline: rainBaseline, rainHeight: rainHeight
         ))
         .chartXAxis {
+            let overlapWindow = end.timeIntervalSince(start) * 0.14
             AxisMarks(values: ticks) { value in
                 AxisTick()
                 AxisValueLabel(anchor: .top) {
                     if let date = value.as(Date.self) {
-                        if isFullDay {
-                            Text(date == end ? "24:00" : WeatherTime.hour(date))
-                        } else if calendar.component(.hour, from: date) == 0 {
-                            Text(WeatherTime.monthDay(for: date))
-                                .fontWeight(.medium)
-                                .foregroundStyle(.primary)
-                        } else {
-                            Text(WeatherTime.hour(date))
+                        let overlapsHover = hoveredPoint.map {
+                            abs($0.date.timeIntervalSince(date)) < overlapWindow
+                        } ?? false
+                        Group {
+                            if isFullDay {
+                                Text(date == end ? "24:00" : WeatherTime.hour(date))
+                            } else if calendar.component(.hour, from: date) == 0 {
+                                Text(WeatherTime.monthDay(for: date))
+                                    .fontWeight(.medium)
+                                    .foregroundStyle(.primary)
+                            } else {
+                                Text(WeatherTime.hour(date))
+                            }
                         }
+                        .opacity(overlapsHover ? 0 : 1)
                     }
                 }
             }
@@ -478,6 +486,28 @@ struct ForecastPanel: View {
                         .fixedSize()
                         .position(x: clampedX, y: tooltipY)
                         .allowsHitTesting(false)
+
+                        let axisLabel = isFullDay && hoveredPoint.date == end
+                            ? "24:00"
+                            : WeatherTime.hour(hoveredPoint.date)
+                        let pillHalfWidth: CGFloat = 24
+                        let pillX = min(
+                            max(pointX, plotFrame.minX + pillHalfWidth),
+                            max(plotFrame.minX + pillHalfWidth, plotFrame.maxX - pillHalfWidth)
+                        )
+                        Text(axisLabel)
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(colorScheme == .dark ? Color.black : Color.white)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.88),
+                                in: RoundedRectangle(cornerRadius: 4)
+                            )
+                            .position(x: pillX, y: plotFrame.maxY + 10)
+                            .allowsHitTesting(false)
                     }
                 }
             }
