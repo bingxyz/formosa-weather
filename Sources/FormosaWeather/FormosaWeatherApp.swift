@@ -72,7 +72,7 @@ private struct WeatherMenuLabel: View {
         let isCurrent = observation?.isFresh(at: .now) == true && model.error == nil
         let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? "cloud"
         let temperature = observation.map { "\($0.temperature.formatted(.number.precision(.fractionLength(0))))°" }
-        let content = model.menuBarDisplay.content(symbol: symbol, temperature: temperature)
+        let content = model.menuBarDisplay.content(symbol: symbol, temperature: temperature, isCurrent: isCurrent)
         Image(nsImage: renderer.image(symbol: content.symbol, temperature: content.temperature))
             .accessibilityLabel("Formosa Weather")
             .accessibilityValue(temperature.map { isCurrent ? "實測氣溫 \($0)" : "上次實測氣溫 \($0)" } ?? "")

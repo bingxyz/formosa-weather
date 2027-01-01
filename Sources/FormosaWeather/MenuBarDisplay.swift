@@ -26,12 +26,12 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
         defaults.set(rawValue, forKey: "menuBarDisplay")
     }
 
-    func content(symbol: String, temperature: String?) -> (symbol: String?, temperature: String?) {
+    func content(symbol: String, temperature: String?, isCurrent: Bool) -> (symbol: String?, temperature: String?) {
         // The menu bar item must remain visible so that settings are accessible before a reading arrives.
         guard let temperature else { return (symbol, nil) }
         switch self {
         case .iconAndTemperature: return (symbol, temperature)
-        case .temperatureOnly: return (nil, temperature)
+        case .temperatureOnly: return isCurrent ? (nil, temperature) : (symbol, nil)
         case .iconOnly: return (symbol, nil)
         }
     }
