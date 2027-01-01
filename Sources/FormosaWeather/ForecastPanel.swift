@@ -106,12 +106,12 @@ struct ForecastPanel: View {
                 }
             }
         }
-        .chartXScale(domain: start...end)
+        .chartXScale(domain: start...end, range: .plotDimension(padding: 16))
         .chartYScale(domain: minimum...maximum)
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) { value in
                 AxisTick()
-                AxisValueLabel {
+                AxisValueLabel(anchor: .top) {
                     if let date = value.as(Date.self) { Text(WeatherTime.hour(date)) }
                 }
             }
