@@ -31,8 +31,9 @@ struct ForecastPanel: View {
     private func rollingForecastView(at now: Date) -> some View {
         let end = now.addingTimeInterval(Double(hours) * 3_600)
         let segments = forecast?.temperatureSegments(from: now, through: end) ?? []
+        let apparentSegments = forecast?.apparentTemperatureSegments(from: now, through: end) ?? []
         let rain = forecast?.rainIntervals(from: now, through: end) ?? []
-        let hasData = !segments.isEmpty || !rain.isEmpty
+        let hasData = !segments.isEmpty || !apparentSegments.isEmpty || !rain.isEmpty
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -52,11 +53,15 @@ struct ForecastPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 if hasData {
                     timeline(
-                        segments, rain: rain, start: now, end: end,
+                        segments, apparentSegments: apparentSegments, rain: rain, start: now, end: end,
                         step: hours == 12 ? 3 : 6, isFullDay: false,
                         accessibilityTitle: "未來 \(hours) 小時氣溫與降雨預報"
                     )
-                    legendRow(hasTemperature: !segments.isEmpty, hasRain: !rain.isEmpty)
+                    legendRow(
+                        hasTemperature: !segments.isEmpty,
+                        hasApparent: !apparentSegments.isEmpty,
+                        hasRain: !rain.isEmpty
+                    )
                     if segments.isEmpty || rain.isEmpty {
                         Text(segments.isEmpty ? "此時段無氣溫預報" : "此時段無降雨機率")
                             .font(.caption)
@@ -81,8 +86,9 @@ struct ForecastPanel: View {
         let title = "\(WeatherTime.monthDay(for: date))（\(WeatherTime.shortWeekdayChar(for: date))）預報"
         let dayInterval = WeatherTime.dayInterval(for: date)
         let segments = forecast?.dayTemperatureSegments(for: date) ?? []
+        let apparentSegments = forecast?.dayApparentTemperatureSegments(for: date) ?? []
         let rain = forecast?.dayRainIntervals(for: date) ?? []
-        let hasShortData = !segments.isEmpty || !rain.isEmpty
+        let hasShortData = !segments.isEmpty || !apparentSegments.isEmpty || !rain.isEmpty
         let periods = weeklyForecast?.day(for: date)?.periods ?? []
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -112,11 +118,16 @@ struct ForecastPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 if hasShortData, let dayInterval {
                     timeline(
-                        segments, rain: rain, start: dayInterval.start, end: dayInterval.end,
+                        segments, apparentSegments: apparentSegments, rain: rain,
+                        start: dayInterval.start, end: dayInterval.end,
                         step: 6, isFullDay: true,
                         accessibilityTitle: "\(title)氣溫與降雨預報"
                     )
-                    legendRow(hasTemperature: !segments.isEmpty, hasRain: !rain.isEmpty)
+                    legendRow(
+                        hasTemperature: !segments.isEmpty,
+                        hasApparent: !apparentSegments.isEmpty,
+                        hasRain: !rain.isEmpty
+                    )
                     if segments.isEmpty || rain.isEmpty {
                         Text(segments.isEmpty ? "此日無氣溫預報" : "此日無降雨機率")
                             .font(.caption)
@@ -218,10 +229,13 @@ struct ForecastPanel: View {
         }
     }
 
-    private func legendRow(hasTemperature: Bool, hasRain: Bool) -> some View {
-        HStack(spacing: 14) {
+    private func legendRow(hasTemperature: Bool, hasApparent: Bool, hasRain: Bool) -> some View {
+        HStack(spacing: 12) {
             if hasTemperature {
                 legend("氣溫", color: .orange)
+            }
+            if hasApparent {
+                dashedLegend("體感", color: .orange.opacity(0.55))
             }
             if hasRain {
                 legend("降雨機率（3 小時區間）", color: .blue)
@@ -242,16 +256,34 @@ struct ForecastPanel: View {
         .foregroundStyle(.secondary)
     }
 
+    private func dashedLegend(_ title: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 3))
+                path.addLine(to: CGPoint(x: 12, y: 3))
+            }
+            .stroke(color, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+            .frame(width: 12, height: 6)
+            .accessibilityHidden(true)
+            Text(title)
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+    }
+
     private func timeline(
-        _ segments: [[ForecastTemperature]], rain: [RainProbability],
+        _ segments: [[ForecastTemperature]],
+        apparentSegments: [[ForecastTemperature]],
+        rain: [RainProbability],
         start: Date, end: Date, step: Int, isFullDay: Bool, accessibilityTitle: String
     ) -> some View {
-        let horizonTemperatures = forecast?.temperatures.compactMap(\.celsius) ?? []
+        let horizonTemperatures = (forecast?.temperatures.compactMap(\.celsius) ?? [])
+            + (forecast?.apparentTemperatures.compactMap(\.celsius) ?? [])
         let temperatures = horizonTemperatures.isEmpty
-            ? segments.flatMap { $0.compactMap(\.celsius) }
+            ? segments.flatMap { $0.compactMap(\.celsius) } + apparentSegments.flatMap { $0.compactMap(\.celsius) }
             : horizonTemperatures
         let minimum = floor((temperatures.min() ?? 0) - 1)
-        let maximum = ceil((temperatures.max() ?? 0) + 1)
+        let maximum = ceil((temperatures.max() ?? 0) + 3)
         let temperatureSpan = max(maximum - minimum, 2)
         let temperatureTicks = Array(stride(from: minimum, through: maximum, by: max(1, ceil(temperatureSpan / 4))))
         // The lower band has its own zero baseline and maps 0–100% linearly.
@@ -262,7 +294,9 @@ struct ForecastPanel: View {
         let ticks = Self.timeTicks(from: start, through: end, step: step)
         let midnights = isFullDay ? [] : ticks.filter { calendar.component(.hour, from: $0) == 0 }
         let validPoints = segments.flatMap { $0 }.filter { $0.celsius != nil }
+        let validApparentPoints = apparentSegments.flatMap { $0 }.filter { $0.celsius != nil }
         let hoveredPoint = hoveredDate.flatMap { Self.nearestTemperature(to: $0, in: validPoints) }
+        let hoveredApparent = hoveredPoint.flatMap { Self.nearestTemperature(to: $0.date, in: validApparentPoints)?.celsius }
         let hoveredRainInterval = hoveredPoint.flatMap { point in
             rain.first { point.date >= $0.start && point.date < $0.end }
         }
@@ -286,13 +320,28 @@ struct ForecastPanel: View {
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 .accessibilityHidden(true)
             }
+            ForEach(apparentSegments.indices, id: \.self) { index in
+                ForEach(apparentSegments[index]) { point in
+                    if let celsius = point.celsius {
+                        LineMark(
+                            x: .value("時間", point.date),
+                            y: .value("氣溫", celsius),
+                            series: .value("時段", "apparent-\(index)")
+                        )
+                        .interpolationMethod(.linear)
+                        .foregroundStyle(Color.orange.opacity(0.42))
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                        .accessibilityHidden(true)
+                    }
+                }
+            }
             ForEach(segments.indices, id: \.self) { index in
                 ForEach(segments[index]) { point in
                     if let celsius = point.celsius {
                         LineMark(
                             x: .value("時間", point.date),
                             y: .value("氣溫", celsius),
-                            series: .value("時段", index)
+                            series: .value("時段", "temp-\(index)")
                         )
                         .interpolationMethod(.linear)
                         .foregroundStyle(.orange)
@@ -399,20 +448,32 @@ struct ForecastPanel: View {
                         .position(x: pointX, y: pointY)
                         .allowsHitTesting(false)
 
-                        let halfBadge: CGFloat = hoveredRain != nil ? 58 : 42
+                        let halfBadge: CGFloat = switch (hoveredApparent != nil, hoveredRain != nil) {
+                        case (true, true): 82
+                        case (true, false): 66
+                        case (false, true): 58
+                        case (false, false): 42
+                        }
                         let clampedX = min(
                             max(pointX, plotFrame.minX + halfBadge),
                             max(plotFrame.minX + halfBadge, plotFrame.maxX - halfBadge)
                         )
                         let arrowOffset = min(max(pointX - clampedX, -(halfBadge - 12)), halfBadge - 12)
-                        let tooltipY = max(plotFrame.minY - 8, pointY - 36)
+                        // Flip below only when the node is genuinely close to the top edge (< 34pt),
+                        // so mid-height points stay above and high points flip into ample room above the rain labels.
+                        let placeBelow = (pointY - plotFrame.minY) < 34
+                        // Keep a consistent 7pt gap between the pointer tip and the 11pt outer halo radius
+                        // (11pt halo + 7pt gap + ~21pt half tooltip height = 39pt).
+                        let tooltipY = placeBelow ? pointY + 39 : pointY - 39
 
                         hoverTooltip(
                             date: hoveredPoint.date,
                             celsius: celsius,
+                            apparentCelsius: hoveredApparent,
                             rainPercent: hoveredRain,
                             showDayPrefix: !isFullDay,
-                            arrowOffset: arrowOffset
+                            arrowOffset: arrowOffset,
+                            placeBelow: placeBelow
                         )
                         .fixedSize()
                         .position(x: clampedX, y: tooltipY)
@@ -431,12 +492,23 @@ struct ForecastPanel: View {
     }
 
     private func hoverTooltip(
-        date: Date, celsius: Double, rainPercent: Int?, showDayPrefix: Bool, arrowOffset: CGFloat
+        date: Date, celsius: Double, apparentCelsius: Double?, rainPercent: Int?,
+        showDayPrefix: Bool, arrowOffset: CGFloat, placeBelow: Bool
     ) -> some View {
         let timeLabel = showDayPrefix
             ? "\(WeatherTime.monthDay(for: date)) \(WeatherTime.hour(date))"
             : WeatherTime.hour(date)
+        let pointer = TooltipPointer(pointingUp: placeBelow)
+            .fill(.regularMaterial)
+            .frame(width: 10, height: 5)
+            .overlay {
+                TooltipPointer(pointingUp: placeBelow)
+                    .stroke(Color.primary.opacity(0.16), lineWidth: 0.5)
+            }
+            .offset(x: arrowOffset, y: placeBelow ? 0.5 : -0.5)
+
         return VStack(spacing: 0) {
+            if placeBelow { pointer }
             VStack(spacing: 2) {
                 Text(timeLabel)
                     .font(.caption2.weight(.medium).monospacedDigit())
@@ -449,6 +521,13 @@ struct ForecastPanel: View {
                         .foregroundStyle(.orange)
                         .lineLimit(1)
                         .fixedSize()
+                    if let apparentCelsius {
+                        Text("體感 \(apparentCelsius.formatted(.number.precision(.fractionLength(0...1))))°")
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                     if let rainPercent {
                         HStack(spacing: 2) {
                             Image(systemName: "drop.fill")
@@ -471,15 +550,7 @@ struct ForecastPanel: View {
                 RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.5)
             }
-
-            TooltipPointer()
-                .fill(.regularMaterial)
-                .frame(width: 10, height: 5)
-                .overlay {
-                    TooltipPointer()
-                        .stroke(Color.primary.opacity(0.16), lineWidth: 0.5)
-                }
-                .offset(x: arrowOffset, y: -0.5)
+            if !placeBelow { pointer }
         }
         .fixedSize()
         .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
@@ -583,11 +654,19 @@ struct ForecastPanel: View {
 }
 
 private struct TooltipPointer: Shape {
+    var pointingUp = false
+
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        if pointingUp {
+            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        } else {
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        }
         path.closeSubpath()
         return path
     }

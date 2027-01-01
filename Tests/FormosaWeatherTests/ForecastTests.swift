@@ -105,4 +105,29 @@ struct ForecastTests {
         let targetFarPast = try #require(clock.date(from: "2027-01-01T10:00:00+08:00"))
         #expect(ForecastPanel.nearestTemperature(to: targetFarPast, in: [p1, p2, p3]) == nil)
     }
+
+    @Test func parsesApparentTemperaturesAndSplitsOnMissingValues() throws {
+        let data = Data("""
+        {"success":"true","records":{"Locations":[{"Location":[
+          {"Geocode":"63000030","WeatherElement":[
+            {"ElementName":"溫度","Time":[
+              {"DataTime":"2027-01-01T18:00:00+08:00","ElementValue":[{"Temperature":"14"}]}
+            ]},
+            {"ElementName":"體感溫度","Time":[
+              {"DataTime":"2027-01-01T18:00:00+08:00","ElementValue":[{"ApparentTemperature":"11"}]},
+              {"DataTime":"2027-01-01T21:00:00+08:00","ElementValue":[{"ApparentTemperature":"10"}]},
+              {"DataTime":"2027-01-02T00:00:00+08:00","ElementValue":[{"ApparentTemperature":"-99"}]},
+              {"DataTime":"2027-01-02T03:00:00+08:00","ElementValue":[{"ApparentTemperature":"9"}]}
+            ]}
+          ]}
+        ]}]}}
+        """.utf8)
+
+        let forecast = try CWAClient.parseShortForecast(data, geocode: "63000030")
+        let clock = ISO8601DateFormatter()
+        let start = try #require(clock.date(from: "2027-01-01T18:00:00+08:00"))
+        let end = try #require(clock.date(from: "2027-01-02T06:00:00+08:00"))
+        let segments = forecast.apparentTemperatureSegments(from: start, through: end)
+        #expect(segments.map { $0.compactMap(\.celsius) } == [[11, 10], [9]])
+    }
 }

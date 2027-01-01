@@ -15,7 +15,18 @@ struct RainProbability: Identifiable, Sendable {
 
 struct ShortForecast: Sendable {
     let temperatures: [ForecastTemperature]
+    let apparentTemperatures: [ForecastTemperature]
     let rain: [RainProbability]
+
+    init(
+        temperatures: [ForecastTemperature],
+        apparentTemperatures: [ForecastTemperature] = [],
+        rain: [RainProbability]
+    ) {
+        self.temperatures = temperatures
+        self.apparentTemperatures = apparentTemperatures
+        self.rain = rain
+    }
 
     func rainIntervals(from start: Date, through end: Date) -> [RainProbability] {
         rain.filter { $0.end > start && $0.start < end }
@@ -24,17 +35,13 @@ struct ShortForecast: Sendable {
     func temperatureSegments(
         from start: Date, through end: Date, maxGap: TimeInterval = 3_601
     ) -> [[ForecastTemperature]] {
-        var segments: [[ForecastTemperature]] = []
-        var segment: [ForecastTemperature] = []
-        for point in temperatures where (start...end).contains(point.date) {
-            if point.celsius == nil || segment.last.map({ point.date.timeIntervalSince($0.date) > maxGap }) == true {
-                if !segment.isEmpty { segments.append(segment) }
-                segment = []
-            }
-            if point.celsius != nil { segment.append(point) }
-        }
-        if !segment.isEmpty { segments.append(segment) }
-        return segments
+        Self.segments(from: temperatures, start: start, through: end, maxGap: maxGap)
+    }
+
+    func apparentTemperatureSegments(
+        from start: Date, through end: Date, maxGap: TimeInterval = 10_801
+    ) -> [[ForecastTemperature]] {
+        Self.segments(from: apparentTemperatures, start: start, through: end, maxGap: maxGap)
     }
 
     func dayTemperatureSegments(for date: Date) -> [[ForecastTemperature]] {
@@ -44,13 +51,36 @@ struct ShortForecast: Sendable {
         return temperatureSegments(from: interval.start, through: interval.end, maxGap: 10_801)
     }
 
+    func dayApparentTemperatureSegments(for date: Date) -> [[ForecastTemperature]] {
+        guard let interval = WeatherTime.dayInterval(for: date) else { return [] }
+        return apparentTemperatureSegments(from: interval.start, through: interval.end, maxGap: 10_801)
+    }
+
     func dayRainIntervals(for date: Date) -> [RainProbability] {
         guard let interval = WeatherTime.dayInterval(for: date) else { return [] }
         return rainIntervals(from: interval.start, through: interval.end)
     }
 
     func hasCoverage(on date: Date) -> Bool {
-        !dayTemperatureSegments(for: date).isEmpty || !dayRainIntervals(for: date).isEmpty
+        !dayTemperatureSegments(for: date).isEmpty
+            || !dayApparentTemperatureSegments(for: date).isEmpty
+            || !dayRainIntervals(for: date).isEmpty
+    }
+
+    private static func segments(
+        from points: [ForecastTemperature], start: Date, through end: Date, maxGap: TimeInterval
+    ) -> [[ForecastTemperature]] {
+        var segments: [[ForecastTemperature]] = []
+        var segment: [ForecastTemperature] = []
+        for point in points where (start...end).contains(point.date) {
+            if point.celsius == nil || segment.last.map({ point.date.timeIntervalSince($0.date) > maxGap }) == true {
+                if !segment.isEmpty { segments.append(segment) }
+                segment = []
+            }
+            if point.celsius != nil { segment.append(point) }
+        }
+        if !segment.isEmpty { segments.append(segment) }
+        return segments
     }
 }
 

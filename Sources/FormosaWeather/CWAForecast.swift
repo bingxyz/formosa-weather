@@ -4,7 +4,7 @@ extension CWAClient {
     func shortForecast(key: String, region: WeatherRegion) async throws -> ShortForecast {
         let data = try await responseData(dataset: region.dataset, key: key, filters: [
             URLQueryItem(name: "LocationName", value: region.district),
-            URLQueryItem(name: "ElementName", value: "溫度,3小時降雨機率")
+            URLQueryItem(name: "ElementName", value: "溫度,體感溫度,3小時降雨機率")
         ])
         return try Self.parseShortForecast(data, geocode: region.id)
     }
@@ -14,13 +14,27 @@ extension CWAClient {
         let clock = ForecastClock()
 
         var temperatures: [Date: ForecastTemperature] = [:]
-        for element in location.elements where element.name == "溫度" {
-            for time in element.times {
-                guard let date = clock.date(time.date) else { continue }
-                let celsius = time.values.lazy.compactMap { $0.temperature?.value }.first
-                if temperatures[date]?.celsius == nil {
-                    temperatures[date] = ForecastTemperature(date: date, celsius: celsius)
+        var apparentTemperatures: [Date: ForecastTemperature] = [:]
+        for element in location.elements {
+            switch element.name {
+            case "溫度":
+                for time in element.times {
+                    guard let date = clock.date(time.date) else { continue }
+                    let celsius = time.values.lazy.compactMap { $0.temperature?.value }.first
+                    if temperatures[date]?.celsius == nil {
+                        temperatures[date] = ForecastTemperature(date: date, celsius: celsius)
+                    }
                 }
+            case "體感溫度":
+                for time in element.times {
+                    guard let date = clock.date(time.date) else { continue }
+                    let celsius = time.values.lazy.compactMap { $0.apparentTemperature?.value }.first
+                    if apparentTemperatures[date]?.celsius == nil {
+                        apparentTemperatures[date] = ForecastTemperature(date: date, celsius: celsius)
+                    }
+                }
+            default:
+                continue
             }
         }
         var rain: [Date: RainProbability] = [:]
@@ -36,9 +50,10 @@ extension CWAClient {
             }
         }
 
-        guard !rain.isEmpty || !temperatures.isEmpty else { throw WeatherError.noForecast }
+        guard !rain.isEmpty || !temperatures.isEmpty || !apparentTemperatures.isEmpty else { throw WeatherError.noForecast }
         return ShortForecast(
             temperatures: temperatures.values.sorted { $0.date < $1.date },
+            apparentTemperatures: apparentTemperatures.values.sorted { $0.date < $1.date },
             rain: rain.values.sorted { $0.start < $1.start }
         )
     }
@@ -134,12 +149,15 @@ private struct ForecastResponse: Decodable {
 
     struct Value: Decodable {
         let temperature: FieldNumber?
+        let apparentTemperature: FieldNumber?
         let rainProbability: FieldNumber?
         let high: FieldNumber?
         let low: FieldNumber?
         let weather: String?
         enum CodingKeys: String, CodingKey {
-            case temperature = "Temperature", rainProbability = "ProbabilityOfPrecipitation"
+            case temperature = "Temperature"
+            case apparentTemperature = "ApparentTemperature"
+            case rainProbability = "ProbabilityOfPrecipitation"
             case high = "MaxTemperature", low = "MinTemperature", weather = "Weather"
         }
 
