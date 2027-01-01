@@ -50,8 +50,8 @@ final class MenuBarLabelImage {
             }
             return true
         }
-        // Only the default mode uses a template image so macOS applies the monochrome menu bar tint.
-        result.isTemplate = style.mode == .system
+        // Only when both icon and text use the default style do we emit a monochrome template image.
+        result.isTemplate = style.usesTemplateImage
         cached = (symbol: symbol, temperature: temperature, style: style, image: result)
         return result
     }
@@ -60,28 +60,26 @@ final class MenuBarLabelImage {
         name: String, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle
     ) -> NSImage? {
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return nil }
-        switch style.mode {
+        switch style.iconMode {
         case .system:
-            return symbol.withSymbolConfiguration(base)
+            if style.usesTemplateImage {
+                return symbol.withSymbolConfiguration(base)
+            }
+            let config = base.applying(NSImage.SymbolConfiguration(paletteColors: [.labelColor, .labelColor, .labelColor]))
+            return symbol.withSymbolConfiguration(config)
         case .colorful:
             let colors = colorfulPalette(for: name)
             let config = base.applying(NSImage.SymbolConfiguration(paletteColors: colors))
-            return symbol.withSymbolConfiguration(config)
-        case .custom:
-            let color = style.customColor.nsColor
-            let config = base.applying(NSImage.SymbolConfiguration(paletteColors: [color, color, color]))
             return symbol.withSymbolConfiguration(config)
         }
     }
 
     private static func textColor(for style: MenuBarColorStyle) -> NSColor {
-        switch style.mode {
+        switch style.textMode {
         case .system:
-            return .black
-        case .colorful:
-            return .labelColor
+            return style.usesTemplateImage ? .black : .labelColor
         case .custom:
-            return style.customColor.nsColor
+            return style.textColor.nsColor
         }
     }
 

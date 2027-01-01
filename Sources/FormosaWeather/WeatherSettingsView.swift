@@ -10,7 +10,7 @@ struct WeatherSettingsView: View {
 
     var body: some View {
         Form {
-            Section("一般") {
+            Section("選單列外觀") {
                 menuBarPreview
                 Picker("選單列顯示", selection: $model.menuBarDisplay) {
                     ForEach(MenuBarDisplay.allCases) { display in
@@ -18,24 +18,25 @@ struct WeatherSettingsView: View {
                     }
                 }
                 .pickerStyle(.radioGroup)
-                Picker("選單列配色", selection: $model.menuBarColorMode) {
-                    ForEach(MenuBarColorMode.allCases) { mode in
+                Picker("圖示配色", selection: $model.menuBarIconColorMode) {
+                    ForEach(MenuBarIconColorMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
-                if model.menuBarColorMode == .custom {
-                    ColorPicker("自定義顏色", selection: customColorBinding, supportsOpacity: false)
+                Picker("文字顏色", selection: $model.menuBarTextColorMode) {
+                    ForEach(MenuBarTextColorMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
                 }
-                LaunchAtLoginSetting()
+                .pickerStyle(.segmented)
+                if model.menuBarTextColorMode == .custom {
+                    ColorPicker("自定義文字顏色", selection: customColorBinding, supportsOpacity: false)
+                }
             }
 
-            Section("地點") {
-                LabeledContent("定位方式", value: model.restoresCurrentLocation ? "使用目前位置" : "手動指定")
-                LabeledContent("目前地區", value: model.region.name)
-                Text("從天氣面板左上角的地名切換地區。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Section("一般") {
+                LaunchAtLoginSetting()
             }
 
             Section("氣象資料") {
@@ -111,7 +112,7 @@ struct WeatherSettingsView: View {
         .init(label: "雷雨", symbol: "cloud.bolt.rain.fill", temperature: "22°"),
         .init(label: "霧", symbol: "cloud.fog.fill", temperature: "15°"),
         .init(label: "雪", symbol: "cloud.snow.fill", temperature: "2°"),
-        .init(label: "無現象", symbol: "thermometer.medium", temperature: "20°")
+        .init(label: "無資料", symbol: "thermometer.medium", temperature: "20°")
     ]
 
     private var menuBarPreview: some View {
@@ -157,8 +158,8 @@ struct WeatherSettingsView: View {
 
     private var customColorBinding: Binding<Color> {
         Binding(
-            get: { Color(nsColor: model.menuBarCustomColor.nsColor) },
-            set: { model.menuBarCustomColor = MenuBarColor(nsColor: NSColor($0)) }
+            get: { Color(nsColor: model.menuBarCustomTextColor.nsColor) },
+            set: { model.menuBarCustomTextColor = MenuBarColor(nsColor: NSColor($0)) }
         )
     }
 

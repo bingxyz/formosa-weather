@@ -37,10 +37,9 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
     }
 }
 
-enum MenuBarColorMode: String, CaseIterable, Identifiable, Equatable, Sendable {
+enum MenuBarIconColorMode: String, CaseIterable, Identifiable, Equatable, Sendable {
     case system
     case colorful
-    case custom
 
     var id: Self { self }
 
@@ -48,20 +47,51 @@ enum MenuBarColorMode: String, CaseIterable, Identifiable, Equatable, Sendable {
         switch self {
         case .system: "預設"
         case .colorful: "彩色"
+        }
+    }
+
+    static func load(from defaults: UserDefaults) -> Self {
+        if let value = defaults.string(forKey: "menuBarIconColorMode"),
+           let mode = Self(rawValue: value) {
+            return mode
+        }
+        if defaults.string(forKey: "menuBarColorMode") == Self.colorful.rawValue {
+            return .colorful
+        }
+        return .system
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(rawValue, forKey: "menuBarIconColorMode")
+    }
+}
+
+enum MenuBarTextColorMode: String, CaseIterable, Identifiable, Equatable, Sendable {
+    case system
+    case custom
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .system: "預設"
         case .custom: "自定義"
         }
     }
 
     static func load(from defaults: UserDefaults) -> Self {
-        guard let value = defaults.string(forKey: "menuBarColorMode"),
-              let mode = Self(rawValue: value) else {
-            return .system
+        if let value = defaults.string(forKey: "menuBarTextColorMode"),
+           let mode = Self(rawValue: value) {
+            return mode
         }
-        return mode
+        if defaults.string(forKey: "menuBarColorMode") == Self.custom.rawValue {
+            return .custom
+        }
+        return .system
     }
 
     func save(to defaults: UserDefaults) {
-        defaults.set(rawValue, forKey: "menuBarColorMode")
+        defaults.set(rawValue, forKey: "menuBarTextColorMode")
     }
 }
 
@@ -110,8 +140,13 @@ struct MenuBarColor: Equatable, Sendable {
 }
 
 struct MenuBarColorStyle: Equatable, Sendable {
-    var mode: MenuBarColorMode
-    var customColor: MenuBarColor
+    var iconMode: MenuBarIconColorMode
+    var textMode: MenuBarTextColorMode
+    var textColor: MenuBarColor
 
-    static let system = MenuBarColorStyle(mode: .system, customColor: .defaultCustom)
+    var usesTemplateImage: Bool {
+        iconMode == .system && textMode == .system
+    }
+
+    static let system = MenuBarColorStyle(iconMode: .system, textMode: .system, textColor: .defaultCustom)
 }

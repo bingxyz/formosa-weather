@@ -35,8 +35,8 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
             window.delegate = self
-            window.setContentSize(NSSize(width: 480, height: 590))
-            window.contentMinSize = NSSize(width: 410, height: 460)
+            window.setContentSize(NSSize(width: 480, height: 550))
+            window.contentMinSize = NSSize(width: 410, height: 420)
             window.center()
             settingsWindow = window
         }

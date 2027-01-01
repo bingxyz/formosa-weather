@@ -23,15 +23,22 @@ final class WeatherModel: ObservableObject {
     @Published var menuBarDisplay = MenuBarDisplay.load(from: .standard) {
         didSet { menuBarDisplay.save(to: .standard) }
     }
-    @Published var menuBarColorMode = MenuBarColorMode.load(from: .standard) {
-        didSet { menuBarColorMode.save(to: .standard) }
+    @Published var menuBarIconColorMode = MenuBarIconColorMode.load(from: .standard) {
+        didSet { menuBarIconColorMode.save(to: .standard) }
     }
-    @Published var menuBarCustomColor = MenuBarColor.load(from: .standard) {
-        didSet { menuBarCustomColor.save(to: .standard) }
+    @Published var menuBarTextColorMode = MenuBarTextColorMode.load(from: .standard) {
+        didSet { menuBarTextColorMode.save(to: .standard) }
+    }
+    @Published var menuBarCustomTextColor = MenuBarColor.load(from: .standard) {
+        didSet { menuBarCustomTextColor.save(to: .standard) }
     }
 
     var menuBarColorStyle: MenuBarColorStyle {
-        MenuBarColorStyle(mode: menuBarColorMode, customColor: menuBarCustomColor)
+        MenuBarColorStyle(
+            iconMode: menuBarIconColorMode,
+            textMode: menuBarTextColorMode,
+            textColor: menuBarCustomTextColor
+        )
     }
 
     private var client = CWAClient()

@@ -29,19 +29,20 @@ struct MenuBarDisplayTests {
         #expect(stale.temperature == nil)
     }
 
-    @Test func savesAndLoadsMenuBarColorModeAndCustomColor() throws {
+    @Test func savesAndLoadsMenuBarIconAndTextColorPreferences() throws {
         let domain = "formosa-weather-color-test.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
 
-        #expect(MenuBarColorMode.load(from: defaults) == .system)
+        #expect(MenuBarIconColorMode.load(from: defaults) == .system)
+        #expect(MenuBarTextColorMode.load(from: defaults) == .system)
         #expect(MenuBarColor.load(from: defaults) == .defaultCustom)
 
-        MenuBarColorMode.colorful.save(to: defaults)
-        #expect(MenuBarColorMode.load(from: defaults) == .colorful)
+        MenuBarIconColorMode.colorful.save(to: defaults)
+        #expect(MenuBarIconColorMode.load(from: defaults) == .colorful)
 
-        MenuBarColorMode.custom.save(to: defaults)
-        #expect(MenuBarColorMode.load(from: defaults) == .custom)
+        MenuBarTextColorMode.custom.save(to: defaults)
+        #expect(MenuBarTextColorMode.load(from: defaults) == .custom)
 
         let orange = try #require(MenuBarColor(hex: "#FF9500"))
         #expect(orange.hexString == "#FF9500")
@@ -50,23 +51,23 @@ struct MenuBarDisplayTests {
         #expect(MenuBarColor(hex: "invalid") == nil)
     }
 
-    @Test @MainActor func menuBarImageUsesTemplateOnlyInDefaultMode() {
+    @Test @MainActor func menuBarImageUsesTemplateOnlyWhenBothIconAndTextAreDefault() {
         let renderer = MenuBarLabelImage()
         let systemImage = renderer.image(symbol: "sun.max.fill", temperature: "22°", style: .system)
         #expect(systemImage.isTemplate)
 
-        let colorfulImage = renderer.image(
+        let colorfulIconImage = renderer.image(
             symbol: "sun.max.fill",
             temperature: "22°",
-            style: MenuBarColorStyle(mode: .colorful, customColor: .defaultCustom)
+            style: MenuBarColorStyle(iconMode: .colorful, textMode: .system, textColor: .defaultCustom)
         )
-        #expect(!colorfulImage.isTemplate)
+        #expect(!colorfulIconImage.isTemplate)
 
-        let customImage = renderer.image(
+        let customTextImage = renderer.image(
             symbol: "sun.max.fill",
             temperature: "22°",
-            style: MenuBarColorStyle(mode: .custom, customColor: .defaultCustom)
+            style: MenuBarColorStyle(iconMode: .system, textMode: .custom, textColor: .defaultCustom)
         )
-        #expect(!customImage.isTemplate)
+        #expect(!customTextImage.isTemplate)
     }
 }
