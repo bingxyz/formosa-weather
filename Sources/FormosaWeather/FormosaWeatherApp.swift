@@ -35,8 +35,8 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
             window.delegate = self
-            window.setContentSize(NSSize(width: 480, height: 510))
-            window.contentMinSize = NSSize(width: 410, height: 390)
+            window.setContentSize(NSSize(width: 480, height: 590))
+            window.contentMinSize = NSSize(width: 410, height: 460)
             window.center()
             settingsWindow = window
         }
@@ -73,7 +73,7 @@ private struct WeatherMenuLabel: View {
         let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? "cloud"
         let temperature = observation.map { "\($0.temperature.formatted(.number.precision(.fractionLength(0))))°" }
         let content = model.menuBarDisplay.content(symbol: symbol, temperature: temperature, isCurrent: isCurrent)
-        Image(nsImage: renderer.image(symbol: content.symbol, temperature: content.temperature))
+        Image(nsImage: renderer.image(symbol: content.symbol, temperature: content.temperature, style: model.menuBarColorStyle))
             .accessibilityLabel("Formosa Weather")
             .accessibilityValue(temperature.map { isCurrent ? "實測氣溫 \($0)" : "上次實測氣溫 \($0)" } ?? "")
     }

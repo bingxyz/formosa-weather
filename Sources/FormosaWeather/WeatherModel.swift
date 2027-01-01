@@ -23,6 +23,16 @@ final class WeatherModel: ObservableObject {
     @Published var menuBarDisplay = MenuBarDisplay.load(from: .standard) {
         didSet { menuBarDisplay.save(to: .standard) }
     }
+    @Published var menuBarColorMode = MenuBarColorMode.load(from: .standard) {
+        didSet { menuBarColorMode.save(to: .standard) }
+    }
+    @Published var menuBarCustomColor = MenuBarColor.load(from: .standard) {
+        didSet { menuBarCustomColor.save(to: .standard) }
+    }
+
+    var menuBarColorStyle: MenuBarColorStyle {
+        MenuBarColorStyle(mode: menuBarColorMode, customColor: menuBarCustomColor)
+    }
 
     private var client = CWAClient()
     private let logger = Logger(subsystem: "tw.formosa-weather.app", category: "Observations")

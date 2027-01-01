@@ -28,4 +28,45 @@ struct MenuBarDisplayTests {
         #expect(stale.symbol == "clock")
         #expect(stale.temperature == nil)
     }
+
+    @Test func savesAndLoadsMenuBarColorModeAndCustomColor() throws {
+        let domain = "formosa-weather-color-test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+
+        #expect(MenuBarColorMode.load(from: defaults) == .system)
+        #expect(MenuBarColor.load(from: defaults) == .defaultCustom)
+
+        MenuBarColorMode.colorful.save(to: defaults)
+        #expect(MenuBarColorMode.load(from: defaults) == .colorful)
+
+        MenuBarColorMode.custom.save(to: defaults)
+        #expect(MenuBarColorMode.load(from: defaults) == .custom)
+
+        let orange = try #require(MenuBarColor(hex: "#FF9500"))
+        #expect(orange.hexString == "#FF9500")
+        orange.save(to: defaults)
+        #expect(MenuBarColor.load(from: defaults) == orange)
+        #expect(MenuBarColor(hex: "invalid") == nil)
+    }
+
+    @Test @MainActor func menuBarImageUsesTemplateOnlyInDefaultMode() {
+        let renderer = MenuBarLabelImage()
+        let systemImage = renderer.image(symbol: "sun.max.fill", temperature: "22°", style: .system)
+        #expect(systemImage.isTemplate)
+
+        let colorfulImage = renderer.image(
+            symbol: "sun.max.fill",
+            temperature: "22°",
+            style: MenuBarColorStyle(mode: .colorful, customColor: .defaultCustom)
+        )
+        #expect(!colorfulImage.isTemplate)
+
+        let customImage = renderer.image(
+            symbol: "sun.max.fill",
+            temperature: "22°",
+            style: MenuBarColorStyle(mode: .custom, customColor: .defaultCustom)
+        )
+        #expect(!customImage.isTemplate)
+    }
 }

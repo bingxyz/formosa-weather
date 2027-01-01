@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct WeatherSettingsView: View {
@@ -5,16 +6,27 @@ struct WeatherSettingsView: View {
     @State private var editingKey = false
     @State private var keyDraft = ""
     @State private var showingRemoval = false
+    private let previewRenderer = MenuBarLabelImage()
 
     var body: some View {
         Form {
             Section("一般") {
+                menuBarPreview
                 Picker("選單列顯示", selection: $model.menuBarDisplay) {
                     ForEach(MenuBarDisplay.allCases) { display in
                         Text(display.title).tag(display)
                     }
                 }
                 .pickerStyle(.radioGroup)
+                Picker("選單列配色", selection: $model.menuBarColorMode) {
+                    ForEach(MenuBarColorMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                if model.menuBarColorMode == .custom {
+                    ColorPicker("自定義顏色", selection: customColorBinding, supportsOpacity: false)
+                }
                 LaunchAtLoginSetting()
             }
 
@@ -82,6 +94,72 @@ struct WeatherSettingsView: View {
             Button("取消", role: .cancel) {}
             Button("移除金鑰", role: .destructive) { model.removeKey() }
         }
+    }
+
+    private struct PreviewSample: Identifiable {
+        let label: String
+        let symbol: String
+        let temperature: String
+        var id: String { symbol }
+    }
+
+    private static let previewSamples: [PreviewSample] = [
+        .init(label: "晴", symbol: "sun.max.fill", temperature: "28°"),
+        .init(label: "多雲時晴", symbol: "cloud.sun.fill", temperature: "24°"),
+        .init(label: "多雲／陰", symbol: "cloud.fill", temperature: "18°"),
+        .init(label: "雨", symbol: "cloud.rain.fill", temperature: "16°"),
+        .init(label: "雷雨", symbol: "cloud.bolt.rain.fill", temperature: "22°"),
+        .init(label: "霧", symbol: "cloud.fog.fill", temperature: "15°"),
+        .init(label: "雪", symbol: "cloud.snow.fill", temperature: "2°"),
+        .init(label: "無現象", symbol: "thermometer.medium", temperature: "20°")
+    ]
+
+    private var menuBarPreview: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("選單列預覽")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(Self.previewSamples) { sample in
+                    let content = model.menuBarDisplay.content(
+                        symbol: sample.symbol,
+                        temperature: sample.temperature,
+                        isCurrent: true
+                    )
+                    let image = previewRenderer.image(
+                        symbol: content.symbol,
+                        temperature: content.temperature,
+                        style: model.menuBarColorStyle
+                    )
+                    VStack(spacing: 4) {
+                        Image(nsImage: image)
+                            .frame(height: 18)
+                        Text(sample.label)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(sample.label) 預覽")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+            }
+        }
+    }
+
+    private var customColorBinding: Binding<Color> {
+        Binding(
+            get: { Color(nsColor: model.menuBarCustomColor.nsColor) },
+            set: { model.menuBarCustomColor = MenuBarColor(nsColor: NSColor($0)) }
+        )
     }
 
     private var keyStatus: String {
