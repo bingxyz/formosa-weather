@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve version
         id: meta
@@ -50,7 +52,32 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          cat > build/release-notes.md <<'NOTES'
+          REPO="${{ github.repository }}"
+          PREV_TAG="$(git tag --list 'v*' --sort=-v:refname | grep -Fxv "${TAG}" | head -n 1 || true)"
+          TAG_TYPE="$(git cat-file -t "refs/tags/${TAG}" 2>/dev/null || true)"
+          TAG_NOTES=""
+          if [ "${TAG_TYPE}" = "tag" ]; then
+            TAG_NOTES="$(git tag -l --format='%(contents)' "${TAG}" | sed '/^[[:space:]]*$/d' || true)"
+          fi
+
+          {
+            echo "## 更新內容"
+            echo ""
+            if [ -n "${TAG_NOTES}" ]; then
+              git tag -l --format='%(contents)' "${TAG}"
+            elif [ -n "${PREV_TAG}" ]; then
+              git log "${PREV_TAG}..${TAG}" --no-merges --pretty=format:"- %s (%h)"
+              echo ""
+            else
+              git log "${TAG}" -n 15 --no-merges --pretty=format:"- %s (%h)"
+              echo ""
+            fi
+            if [ -n "${PREV_TAG}" ]; then
+              echo ""
+              echo "**完整變更**：https://github.com/${REPO}/compare/${PREV_TAG}...${TAG}"
+            fi
+            echo ""
+            cat <<'NOTES'
           ## 安裝方式（Apple Silicon / macOS 13 以上）
 
           1. 下載下方 `Formosa-Weather-*-macos-arm64.zip` 並解壓縮。
@@ -60,6 +87,7 @@ jobs:
 
           > **更新提醒**：由於未具備 Apple Team ID 簽章，更新至新版本後首次啟動可能需要重新授權讀取鑰匙圈中的 API Key 一次。
           NOTES
+          } > build/release-notes.md
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${archive}" build/SHA256SUMS.txt --clobber
