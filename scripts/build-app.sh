@@ -12,6 +12,9 @@ signing_identity="${signing_identity:--}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary_dir/FormosaWeather" "$app/Contents/MacOS/FormosaWeather"
 cp -R "$binary_dir/FormosaWeather_FormosaWeather.bundle" "$app/Contents/Resources/"
+if [ -f "$project_dir/Assets/AppIcon.icns" ]; then
+    cp "$project_dir/Assets/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
+fi
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -23,6 +26,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <string>Formosa Weather</string>
     <key>CFBundleExecutable</key>
     <string>FormosaWeather</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>tw.formosa-weather.app</string>
     <key>CFBundleName</key>
