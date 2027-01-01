@@ -9,7 +9,7 @@ struct FormosaWeatherApp: App {
         MenuBarExtra {
             WeatherPanel(model: delegate.model)
         } label: {
-            WeatherMenuLabel(model: delegate.model)
+            WeatherMenuLabel(model: delegate.model, renderer: delegate.menuBarLabelImage)
         }
         .menuBarExtraStyle(.window)
     }
@@ -18,6 +18,7 @@ struct FormosaWeatherApp: App {
 @MainActor
 final class WeatherAppDelegate: NSObject, NSApplicationDelegate {
     let model = WeatherModel()
+    let menuBarLabelImage = MenuBarLabelImage()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
@@ -26,20 +27,18 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate {
 
 private struct WeatherMenuLabel: View {
     @ObservedObject var model: WeatherModel
+    let renderer: MenuBarLabelImage
 
     var body: some View {
-        if let observation = model.observation {
-            let current = observation.isFresh(at: .now) && model.error == nil
-            Label(
-                "\(observation.temperature.formatted(.number.precision(.fractionLength(0))))°",
-                systemImage: current ? observation.symbol : "clock"
-            )
-            .accessibilityLabel(current ? "目前實測氣溫" : "上次實測氣溫")
-            .accessibilityValue("\(observation.temperature.formatted()) 度")
-        } else {
-            Image(systemName: "thermometer.medium")
-                .accessibilityLabel("Formosa Weather")
-        }
+        let observation = model.observation
+        let isCurrent = observation?.isFresh(at: .now) == true && model.error == nil
+        let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? "cloud"
+        let temperature = model.showsMenuBarTemperature
+            ? observation.map { "\($0.temperature.formatted(.number.precision(.fractionLength(0))))°" }
+            : nil
+        Image(nsImage: renderer.image(symbol: symbol, temperature: temperature))
+            .accessibilityLabel("Formosa Weather")
+            .accessibilityValue(temperature.map { isCurrent ? "實測氣溫 \($0)" : "上次實測氣溫 \($0)" } ?? "")
     }
 }
 
@@ -116,6 +115,8 @@ private struct WeatherPanel: View {
                 .accessibilityLabel("重新整理")
 
                 Menu {
+                    Toggle("在選單列顯示氣溫", isOn: $model.showsMenuBarTemperature)
+                    Divider()
                     Button("API Key 設定") { editingKey = true }
                     if model.error == .keychainAccessRequired {
                         Button("從鑰匙圈讀取 API Key") { model.authorizeStoredKey() }

@@ -23,6 +23,11 @@ struct Observation: Sendable {
         return "thermometer.medium"
     }
 
+    var menuBarSymbol: String {
+        let weatherSymbol = symbol
+        return weatherSymbol == "thermometer.medium" ? weatherSymbol : "\(weatherSymbol).fill"
+    }
+
     func isFresh(at now: Date) -> Bool {
         let age = now.timeIntervalSince(date)
         return age >= -60 && age <= dataset.maximumAge

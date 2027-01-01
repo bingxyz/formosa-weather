@@ -17,6 +17,9 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var hasKey = false
     @Published private(set) var canImportLegacyKey = false
+    @Published var showsMenuBarTemperature = UserDefaults.standard.object(forKey: "showsMenuBarTemperature") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsMenuBarTemperature, forKey: "showsMenuBarTemperature") }
+    }
 
     private var client = CWAClient()
     private let logger = Logger(subsystem: "tw.formosa-weather.app", category: "Observations")
