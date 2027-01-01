@@ -39,9 +39,13 @@ struct ShortForecast: Sendable {
 enum WeatherTime {
     static let timeZone = TimeZone(identifier: "Asia/Taipei")!
 
-    static func nextForecastRefresh(after date: Date) -> Date {
+    static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
+        return calendar
+    }
+
+    static func nextForecastRefresh(after date: Date) -> Date {
         // Give the published forecast ten minutes to reach the API.
         return [5, 11, 17, 23].compactMap { hour in
             calendar.nextDate(after: date, matching: DateComponents(hour: hour, minute: 40), matchingPolicy: .nextTime)

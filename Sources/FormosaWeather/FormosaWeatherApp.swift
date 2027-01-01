@@ -152,6 +152,8 @@ private struct WeatherPanel: View {
             if model.hasKey && model.error != .keychainAccessRequired {
                 Divider()
                 ForecastPanel(forecast: model.forecast, error: model.forecastError, isLoading: model.isBusy)
+                Divider()
+                WeeklyForecastPanel(forecast: model.weeklyForecast, error: model.weeklyForecastError, isLoading: model.isBusy)
             }
 
             if let error = model.error {
@@ -164,7 +166,7 @@ private struct WeatherPanel: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if model.observation != nil || model.forecast != nil {
+            if model.observation != nil || model.forecast != nil || model.weeklyForecast != nil {
                 Link("資料來源：中央氣象署", destination: URL(string: "https://opendata.cwa.gov.tw/")!)
                     .font(.caption)
                     .foregroundStyle(.secondary)

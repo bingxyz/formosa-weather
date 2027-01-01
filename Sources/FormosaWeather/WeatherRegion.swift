@@ -40,6 +40,11 @@ struct WeatherRegion: Equatable, Identifiable, Sendable {
     let dataset: String
 
     var name: String { county + district }
+    var weeklyDataset: String {
+        // The verified CWA county series pairs each three-day dataset with the one-week dataset two IDs later.
+        guard let number = Int(dataset.suffix(3)) else { return dataset }
+        return "F-D0047-" + String(format: "%03d", number + 2)
+    }
     var referencePoint: GeoPoint { GeoPoint(latitude: latitude, longitude: longitude) }
 
     static let daan = WeatherRegion(

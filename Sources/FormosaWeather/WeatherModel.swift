@@ -13,6 +13,8 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var observation: Observation?
     @Published private(set) var forecast: ShortForecast?
     @Published private(set) var forecastError: WeatherError?
+    @Published private(set) var weeklyForecast: WeeklyForecast?
+    @Published private(set) var weeklyForecastError: WeatherError?
     @Published private(set) var error: WeatherError?
     @Published private(set) var isBusy = false
     @Published private(set) var hasKey = false
@@ -26,10 +28,11 @@ final class WeatherModel: ObservableObject {
     private var apiKey: String?
     private var scheduledRefresh: Task<Void, Never>?
     private var lastAttempt: Date?
-    private var forecastCache: [String: ForecastEntry] = [:]
+    private var forecastCache: [String: ForecastEntry<ShortForecast>] = [:]
+    private var weeklyForecastCache: [String: ForecastEntry<WeeklyForecast>] = [:]
 
-    private struct ForecastEntry {
-        var forecast: ShortForecast?
+    private struct ForecastEntry<Value> {
+        var forecast: Value?
         var error: WeatherError?
         let nextAttempt: Date
     }
@@ -91,6 +94,7 @@ final class WeatherModel: ObservableObject {
         selection = next
         observation = nil
         setDisplayedForecast(forecastCache[next.region.id])
+        setDisplayedWeek(weeklyForecastCache[next.region.id])
         if apiKey != nil {
             lastAttempt = nil
             if rateLimitUntil.map({ $0 <= .now }) ?? true {
@@ -150,6 +154,8 @@ final class WeatherModel: ObservableObject {
         forecast = nil
         forecastError = nil
         forecastCache.removeAll()
+        weeklyForecastCache.removeAll()
+        setDisplayedWeek(nil)
         client = CWAClient()
         rateLimitUntil = nil
         await fetchWeather(using: key)
@@ -168,6 +174,8 @@ final class WeatherModel: ObservableObject {
                 forecast = nil
                 forecastError = nil
                 forecastCache.removeAll()
+                weeklyForecastCache.removeAll()
+                setDisplayedWeek(nil)
                 client = CWAClient()
                 error = .missingKey
                 hasKey = false
@@ -209,39 +217,55 @@ final class WeatherModel: ObservableObject {
         while true {
             let target = selection
             async let forecastUpdate: Void = updateForecast(using: key, for: target.region)
+            async let weekUpdate: Void = updateWeeklyForecast(using: key, for: target.region)
             await fetchObservation(using: key, for: target, bypassCache: bypassCache)
             await forecastUpdate
+            await weekUpdate
             guard target != selection, apiKey != nil, rateLimitUntil.map({ $0 <= .now }) ?? true else { return }
             bypassCache = false
         }
     }
 
     private func updateForecast(using key: String, for target: WeatherRegion) async {
-        let previous = forecastCache[target.id]
-        guard previous.map({ $0.nextAttempt <= .now }) ?? true else { return }
-        let entry: ForecastEntry
-        do {
-            let latest = try await client.shortForecast(key: key, region: target)
-            entry = ForecastEntry(
-                forecast: latest, error: nil, nextAttempt: WeatherTime.nextForecastRefresh(after: .now)
-            )
-        } catch let failure as WeatherError {
-            entry = ForecastEntry(
-                forecast: previous?.forecast, error: failure,
-                nextAttempt: Date.now.addingTimeInterval(failure == .rateLimited ? 1_800 : 600)
-            )
-        } catch {
-            entry = ForecastEntry(
-                forecast: previous?.forecast, error: .invalidResponse, nextAttempt: Date.now.addingTimeInterval(600)
-            )
+        let entry = await refreshedForecast(previous: forecastCache[target.id]) {
+            try await client.shortForecast(key: key, region: target)
         }
         forecastCache[target.id] = entry
         if target == region { setDisplayedForecast(entry) }
     }
 
-    private func setDisplayedForecast(_ entry: ForecastEntry?) {
+    private func updateWeeklyForecast(using key: String, for target: WeatherRegion) async {
+        let entry = await refreshedForecast(previous: weeklyForecastCache[target.id]) {
+            try await client.weeklyForecast(key: key, region: target)
+        }
+        weeklyForecastCache[target.id] = entry
+        if target == region { setDisplayedWeek(entry) }
+    }
+
+    private func refreshedForecast<Value>(
+        previous: ForecastEntry<Value>?, fetch: () async throws -> Value
+    ) async -> ForecastEntry<Value> {
+        if let previous, previous.nextAttempt > .now { return previous }
+        do {
+            let latest = try await fetch()
+            return ForecastEntry(forecast: latest, error: nil, nextAttempt: WeatherTime.nextForecastRefresh(after: .now))
+        } catch {
+            let failure = error as? WeatherError ?? .invalidResponse
+            let delay: TimeInterval = failure == .rateLimited ? 1_800 : 600
+            return ForecastEntry(
+                forecast: previous?.forecast, error: failure, nextAttempt: Date.now.addingTimeInterval(delay)
+            )
+        }
+    }
+
+    private func setDisplayedForecast(_ entry: ForecastEntry<ShortForecast>?) {
         forecast = entry?.forecast
         forecastError = entry?.error
+    }
+
+    private func setDisplayedWeek(_ entry: ForecastEntry<WeeklyForecast>?) {
+        weeklyForecast = entry?.forecast
+        weeklyForecastError = entry?.error
     }
 
     private func fetchObservation(using key: String, for target: WeatherSelection, bypassCache: Bool) async {
