@@ -61,6 +61,10 @@ struct ShortForecast: Sendable {
         return rainIntervals(from: interval.start, through: interval.end)
     }
 
+    func dayPeakRain(for date: Date) -> Int? {
+        dayRainIntervals(for: date).compactMap(\.percent).max()
+    }
+
     func hasCoverage(on date: Date) -> Bool {
         !dayTemperatureSegments(for: date).isEmpty
             || !dayApparentTemperatureSegments(for: date).isEmpty

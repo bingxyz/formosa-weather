@@ -130,4 +130,32 @@ struct ForecastTests {
         let segments = forecast.apparentTemperatureSegments(from: start, through: end)
         #expect(segments.map { $0.compactMap(\.celsius) } == [[11, 10], [9]])
     }
+
+    @Test func computesDailyPeakRainFromShortForecastIntervals() throws {
+        let clock = ISO8601DateFormatter()
+        let day = try #require(clock.date(from: "2027-01-05T00:00:00+08:00"))
+        let nextDay = try #require(clock.date(from: "2027-01-06T00:00:00+08:00"))
+        let forecast = ShortForecast(
+            temperatures: [],
+            rain: [
+                .init(
+                    start: try #require(clock.date(from: "2027-01-05T00:00:00+08:00")),
+                    end: try #require(clock.date(from: "2027-01-05T03:00:00+08:00")),
+                    percent: 10
+                ),
+                .init(
+                    start: try #require(clock.date(from: "2027-01-05T12:00:00+08:00")),
+                    end: try #require(clock.date(from: "2027-01-05T15:00:00+08:00")),
+                    percent: 20
+                ),
+                .init(
+                    start: try #require(clock.date(from: "2027-01-05T15:00:00+08:00")),
+                    end: try #require(clock.date(from: "2027-01-05T18:00:00+08:00")),
+                    percent: nil
+                )
+            ]
+        )
+        #expect(forecast.dayPeakRain(for: day) == 20)
+        #expect(forecast.dayPeakRain(for: nextDay) == nil)
+    }
 }

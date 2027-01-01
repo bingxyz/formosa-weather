@@ -381,6 +381,7 @@ private struct WeatherPanel: View {
                 Divider()
                 WeeklyForecastPanel(
                     forecast: model.weeklyForecast,
+                    shortForecast: model.forecast,
                     error: model.weeklyForecastError,
                     isLoading: model.isBusy,
                     selectedDate: $selectedForecastDate

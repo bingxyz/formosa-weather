@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WeeklyForecastPanel: View {
     let forecast: WeeklyForecast?
+    var shortForecast: ShortForecast? = nil
     let error: WeatherError?
     let isLoading: Bool
     @Binding var selectedDate: Date?
@@ -22,11 +23,11 @@ struct WeeklyForecastPanel: View {
                             dayColumn(day, bounds: bounds, today: today, isSelected: isSelected)
                         }
                     }
-                    Text("降雨機率為每日 12 小時時段最大值")
+                    Text("降雨機率為每日各預報時段最大值")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .help("依中央氣象署逐 12 小時預報，取當日 06:00 至翌日 06:00 有資料時段的最高降雨機率；部分時段可能缺少官方資料。")
+                        .help("優先依中央氣象署逐 12 小時預報取當日 06:00 至翌日 06:00 最大值；若缺值且短期預報涵蓋該日，改取當日 3 小時預報最大值；其餘無官方資料時段顯示 —。")
                 } else if error == nil {
                     Text(isLoading ? "正在載入七日預報…" : "目前無七日預報")
                         .font(.callout)
@@ -48,7 +49,8 @@ struct WeeklyForecastPanel: View {
         let date = WeatherTime.monthDay(for: day.date)
         let high = degrees(day.high)
         let low = degrees(day.low)
-        let rain = day.peakRain.map { "\($0)%" } ?? "—"
+        let peakRain = day.peakRain ?? shortForecast?.dayPeakRain(for: day.date)
+        let rain = peakRain.map { "\($0)%" } ?? "—"
         let symbol = WeatherSymbol.name(for: day.weather)
         let isHovered = hoveredDate == day.date
 
@@ -67,7 +69,7 @@ struct WeeklyForecastPanel: View {
                     .frame(height: 16)
                 Text(rain)
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(day.peakRain == nil ? Color.secondary : Color.blue)
+                    .foregroundStyle(peakRain == nil ? Color.secondary : Color.blue)
                 temperatureBar(day, bounds: bounds)
             }
             .lineLimit(1)
