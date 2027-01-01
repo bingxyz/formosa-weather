@@ -4,7 +4,7 @@ extension CWAClient {
     func shortForecast(key: String) async throws -> ShortForecast {
         let data = try await responseData(dataset: "F-D0047-061", key: key, filters: [
             URLQueryItem(name: "LocationName", value: "大安區"),
-            URLQueryItem(name: "ElementName", value: "溫度")
+            URLQueryItem(name: "ElementName", value: "溫度,3小時降雨機率")
         ])
         return try Self.parseShortForecast(data, geocode: "63000030")
     }
@@ -18,20 +18,38 @@ extension CWAClient {
         let clock = ISO8601DateFormatter()
         let fractionalClock = ISO8601DateFormatter()
         fractionalClock.formatOptions.insert(.withFractionalSeconds)
+        func date(_ value: String?) -> Date? {
+            value.flatMap { clock.date(from: $0) ?? fractionalClock.date(from: $0) }
+        }
+
         var temperatures: [Date: ForecastTemperature] = [:]
         for element in location.elements where element.name == "溫度" {
             for time in element.times {
-                guard let timestamp = time.date,
-                      let date = clock.date(from: timestamp) ?? fractionalClock.date(from: timestamp)
-                else { continue }
+                guard let date = date(time.date) else { continue }
                 let celsius = time.values.lazy.compactMap { $0.temperature?.value }.first
                 if temperatures[date]?.celsius == nil {
                     temperatures[date] = ForecastTemperature(date: date, celsius: celsius)
                 }
             }
         }
-        guard temperatures.values.contains(where: { $0.celsius != nil }) else { throw WeatherError.noForecast }
-        return ShortForecast(temperatures: temperatures.values.sorted { $0.date < $1.date })
+        var rain: [Date: RainProbability] = [:]
+        for element in location.elements where element.name == "3小時降雨機率" {
+            for time in element.times {
+                guard let start = date(time.start), let end = date(time.end), start < end else { continue }
+                let chance = time.values.lazy.compactMap { value in
+                    value.rainProbability?.value.flatMap { (0...100).contains($0) ? Int(exactly: $0) : nil }
+                }.first
+                if rain[start]?.percent == nil {
+                    rain[start] = RainProbability(start: start, end: end, percent: chance)
+                }
+            }
+        }
+
+        guard !rain.isEmpty || !temperatures.isEmpty else { throw WeatherError.noForecast }
+        return ShortForecast(
+            temperatures: temperatures.values.sorted { $0.date < $1.date },
+            rain: rain.values.sorted { $0.start < $1.start }
+        )
     }
 }
 
@@ -63,12 +81,19 @@ private struct ForecastResponse: Decodable {
 
     struct Time: Decodable {
         let date: String?
+        let start: String?
+        let end: String?
         let values: [Value]
-        enum CodingKeys: String, CodingKey { case date = "DataTime", values = "ElementValue" }
+        enum CodingKeys: String, CodingKey {
+            case date = "DataTime", start = "StartTime", end = "EndTime", values = "ElementValue"
+        }
     }
 
     struct Value: Decodable {
         let temperature: FieldNumber?
-        enum CodingKeys: String, CodingKey { case temperature = "Temperature" }
+        let rainProbability: FieldNumber?
+        enum CodingKeys: String, CodingKey {
+            case temperature = "Temperature", rainProbability = "ProbabilityOfPrecipitation"
+        }
     }
 }

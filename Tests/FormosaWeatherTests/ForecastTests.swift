@@ -25,6 +25,27 @@ struct ForecastTests {
         }
     }
 
+    @Test func keepsRainIntervalsAcrossMidnightAndPreservesZeroAndMissing() throws {
+        let data = Data("""
+        {"success":"true","records":{"Locations":[{"Location":[
+          {"Geocode":"63000030","WeatherElement":[{"ElementName":"3小時降雨機率","Time":[
+            {"StartTime":"2027-01-01T21:00:00+08:00","EndTime":"2027-01-02T00:00:00+08:00","ElementValue":[{"ProbabilityOfPrecipitation":"0"}]},
+            {"StartTime":"2027-01-02T00:00:00+08:00","EndTime":"2027-01-02T03:00:00+08:00","ElementValue":[{"ProbabilityOfPrecipitation":"-99"}]},
+            {"StartTime":"2027-01-02T03:00:00+08:00","EndTime":"2027-01-02T06:00:00+08:00","ElementValue":[{"ProbabilityOfPrecipitation":"45"}]}
+          ]}]}
+        ]}]}}
+        """.utf8)
+        let forecast = try CWAClient.parseShortForecast(data, geocode: "63000030")
+        let clock = ISO8601DateFormatter()
+        let start = try #require(clock.date(from: "2027-01-01T22:00:00+08:00"))
+        let end = try #require(clock.date(from: "2027-01-02T03:00:00+08:00"))
+        let intervals = forecast.rainIntervals(from: start, through: end)
+        #expect(intervals.map(\.percent) == [0, nil])
+        #expect(intervals.first.map { WeatherTime.hour($0.start) } == "21:00")
+        #expect(intervals.first.map { WeatherTime.hour($0.end) } == "00:00")
+        #expect(forecast.temperatures.isEmpty)
+    }
+
     @Test func forecastRefreshUsesTaipeiPublicationTimes() throws {
         let clock = ISO8601DateFormatter()
         let before = try #require(clock.date(from: "2027-01-01T11:39:00+08:00"))

@@ -6,8 +6,20 @@ struct ForecastTemperature: Identifiable, Sendable {
     var id: Date { date }
 }
 
+struct RainProbability: Identifiable, Sendable {
+    let start: Date
+    let end: Date
+    let percent: Int?
+    var id: Date { start }
+}
+
 struct ShortForecast: Sendable {
     let temperatures: [ForecastTemperature]
+    let rain: [RainProbability]
+
+    func rainIntervals(from start: Date, through end: Date) -> [RainProbability] {
+        rain.filter { $0.end > start && $0.start < end }
+    }
 
     func temperatureSegments(from start: Date, through end: Date) -> [[ForecastTemperature]] {
         var segments: [[ForecastTemperature]] = []
@@ -37,8 +49,10 @@ enum WeatherTime {
     }
 
     static func hour(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(
-            locale: Locale(identifier: "zh_TW"), timeZone: timeZone
-        ).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
     }
 }

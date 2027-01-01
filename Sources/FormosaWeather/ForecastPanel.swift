@@ -11,6 +11,7 @@ struct ForecastPanel: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let end = context.date.addingTimeInterval(Double(hours) * 3_600)
             let segments = forecast?.temperatureSegments(from: context.date, through: end) ?? []
+            let rain = forecast?.rainIntervals(from: context.date, through: end) ?? []
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("氣溫預報")
@@ -31,10 +32,48 @@ struct ForecastPanel: View {
                 } else {
                     temperatureChart(segments, start: context.date, end: end)
                 }
+                Divider()
+                rainOutlook(rain)
                 if let error {
-                    Text(segments.isEmpty ? error.localizedDescription : "更新失敗 · 顯示上次取得的預報")
+                    Text(segments.isEmpty && rain.isEmpty ? error.localizedDescription : "更新失敗 · 顯示上次取得的預報")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func rainOutlook(_ intervals: [RainProbability]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("降雨機率", systemImage: "drop")
+                    .font(.headline)
+                Spacer()
+                Text("氣象署 3 小時區間")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if intervals.isEmpty {
+                Text(isLoading ? "正在載入降雨預報…" : "此時段無降雨機率")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                    ForEach(intervals) { interval in
+                        let range = "\(WeatherTime.hour(interval.start))–\(WeatherTime.hour(interval.end))"
+                        VStack(spacing: 3) {
+                            Text(interval.percent.map { "\($0)%" } ?? "—")
+                                .font(.body.weight(.medium).monospacedDigit())
+                            Text(range)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(range)
+                        .accessibilityValue(interval.percent.map { "降雨機率百分之\($0)" } ?? "降雨機率無資料")
+                    }
                 }
             }
         }
