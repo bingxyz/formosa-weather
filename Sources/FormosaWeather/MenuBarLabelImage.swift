@@ -2,15 +2,17 @@ import AppKit
 
 @MainActor
 final class MenuBarLabelImage {
-    private var cached: (symbol: String, temperature: String?, image: NSImage)?
+    private var cached: (symbol: String?, temperature: String?, image: NSImage)?
 
-    func image(symbol: String, temperature: String?) -> NSImage {
+    func image(symbol: String?, temperature: String?) -> NSImage {
         if let cached, cached.symbol == symbol, cached.temperature == temperature {
             return cached.image
         }
 
-        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+        let icon = symbol.flatMap {
+            NSImage(systemSymbolName: $0, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+        }
         let caption = temperature.map {
             NSAttributedString(string: $0, attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular),
@@ -20,7 +22,7 @@ final class MenuBarLabelImage {
 
         let iconSize = icon?.size ?? .zero
         let captionSize = caption?.size() ?? .zero
-        let spacing: CGFloat = caption == nil ? 0 : 5
+        let spacing: CGFloat = icon != nil && caption != nil ? 5 : 0
         let size = NSSize(
             width: ceil(iconSize.width + spacing + captionSize.width),
             height: ceil(max(iconSize.height, captionSize.height))

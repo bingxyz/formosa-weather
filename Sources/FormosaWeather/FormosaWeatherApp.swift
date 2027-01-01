@@ -7,7 +7,7 @@ struct FormosaWeatherApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            WeatherPanel(model: delegate.model)
+            WeatherPanel(model: delegate.model, openSettings: delegate.showSettings, openAbout: delegate.showAbout)
         } label: {
             WeatherMenuLabel(model: delegate.model, renderer: delegate.menuBarLabelImage)
         }
@@ -16,12 +16,50 @@ struct FormosaWeatherApp: App {
 }
 
 @MainActor
-final class WeatherAppDelegate: NSObject, NSApplicationDelegate {
+final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = WeatherModel()
     let menuBarLabelImage = MenuBarLabelImage()
+    private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
+    }
+
+    func showSettings() {
+        let window: NSWindow
+        if let settingsWindow {
+            window = settingsWindow
+        } else {
+            window = NSWindow(contentViewController: NSHostingController(rootView: WeatherSettingsView(model: model)))
+            window.title = "Formosa Weather 設定"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.setContentSize(NSSize(width: 480, height: 510))
+            window.contentMinSize = NSSize(width: 410, height: 390)
+            window.center()
+            settingsWindow = window
+        }
+        activate()
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func showAbout() {
+        activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === settingsWindow { settingsWindow = nil }
+    }
+
+    private func activate() {
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 }
 
@@ -33,10 +71,9 @@ private struct WeatherMenuLabel: View {
         let observation = model.observation
         let isCurrent = observation?.isFresh(at: .now) == true && model.error == nil
         let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? "cloud"
-        let temperature = model.showsMenuBarTemperature
-            ? observation.map { "\($0.temperature.formatted(.number.precision(.fractionLength(0))))°" }
-            : nil
-        Image(nsImage: renderer.image(symbol: symbol, temperature: temperature))
+        let temperature = observation.map { "\($0.temperature.formatted(.number.precision(.fractionLength(0))))°" }
+        let content = model.menuBarDisplay.content(symbol: symbol, temperature: temperature)
+        Image(nsImage: renderer.image(symbol: content.symbol, temperature: content.temperature))
             .accessibilityLabel("Formosa Weather")
             .accessibilityValue(temperature.map { isCurrent ? "實測氣溫 \($0)" : "上次實測氣溫 \($0)" } ?? "")
     }
@@ -44,16 +81,13 @@ private struct WeatherMenuLabel: View {
 
 private struct WeatherPanel: View {
     @ObservedObject var model: WeatherModel
-    @State private var editingKey = false
+    let openSettings: () -> Void
+    let openAbout: () -> Void
     @State private var choosingRegion = false
-    @State private var keyDraft = ""
-    @State private var showingRemoval = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if editingKey {
-                keySettings
-            } else if choosingRegion {
+            if choosingRegion {
                 RegionPicker(region: model.region, locationRequest: model.locationRequest) { region, point in
                     model.selectCurrentLocation(region, point: point)
                     choosingRegion = false
@@ -72,9 +106,6 @@ private struct WeatherPanel: View {
         .padding(.vertical, 12)
         .frame(width: 356, alignment: .leading)
         .background(.regularMaterial)
-        .confirmationDialog("移除中央氣象署 API Key？", isPresented: $showingRemoval, titleVisibility: .visible) {
-            Button("移除金鑰", role: .destructive) { model.removeKey() }
-        }
     }
 
     private var weatherContent: some View {
@@ -116,21 +147,17 @@ private struct WeatherPanel: View {
                 .accessibilityLabel("重新整理")
 
                 Menu {
-                    Toggle("在選單列顯示氣溫", isOn: $model.showsMenuBarTemperature)
+                    Button(action: openSettings) { Label("設定…", systemImage: "gearshape") }
+                        .keyboardShortcut(",", modifiers: .command)
                     Divider()
-                    Button("API Key 設定") { editingKey = true }
-                    if model.error == .keychainAccessRequired {
-                        Button("從鑰匙圈讀取 API Key") { model.authorizeStoredKey() }
-                            .disabled(model.isBusy)
-                    }
-                    if model.canImportLegacyKey {
-                        Button("從鑰匙圈匯入舊版 API Key") { model.importLegacyKey() }
-                            .disabled(model.isBusy)
-                    }
-                    Button("移除金鑰", role: .destructive) { showingRemoval = true }
-                        .disabled(!model.hasKey || model.isBusy)
+                    Button(action: openAbout) { Label("關於 Formosa Weather", systemImage: "info.circle") }
                     Divider()
-                    Button("結束 Formosa Weather") { NSApp.terminate(nil) }
+                    Button {
+                        NSApp.terminate(nil)
+                    } label: {
+                        Label("結束 Formosa Weather", systemImage: "power")
+                    }
+                    .keyboardShortcut("q", modifiers: .command)
                 } label: {
                     Image(systemName: "gearshape")
                 }
@@ -163,7 +190,7 @@ private struct WeatherPanel: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if error == .missingKey || error == .keychainAccessRequired {
-                    Text("請開啟右上角的齒輪選單。")
+                    Text("請從右上角齒輪開啟設定。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -180,38 +207,6 @@ private struct WeatherPanel: View {
         if model.usesCurrentLocation { return "目前位置" }
         if model.restoresCurrentLocation { return "上次定位地區" }
         return "手動選擇"
-    }
-
-    private var keySettings: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button {
-                    editingKey = false
-                    keyDraft = ""
-                } label: {
-                    Label("返回天氣", systemImage: "chevron.left")
-                }
-                Spacer()
-                Text("API Key 設定").font(.headline)
-            }
-            SecureField("中央氣象署 API Key", text: $keyDraft)
-                .onSubmit(saveKey)
-            HStack {
-                Button("儲存並驗證", action: saveKey)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.isBusy || keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Spacer()
-                Link("申請 API Key", destination: URL(string: "https://opendata.cwa.gov.tw/")!)
-            }
-        }
-    }
-
-    private func saveKey() {
-        guard !keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !model.isBusy else { return }
-        model.saveKey(keyDraft)
-        keyDraft = ""
-        editingKey = false
     }
 
     private func observationDetails(_ observation: Observation) -> some View {

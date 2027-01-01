@@ -18,9 +18,10 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var error: WeatherError?
     @Published private(set) var isBusy = false
     @Published private(set) var hasKey = false
+    @Published private(set) var isKeyVerified = false
     @Published private(set) var canImportLegacyKey = false
-    @Published var showsMenuBarTemperature = UserDefaults.standard.object(forKey: "showsMenuBarTemperature") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showsMenuBarTemperature, forKey: "showsMenuBarTemperature") }
+    @Published var menuBarDisplay = MenuBarDisplay.load(from: .standard) {
+        didSet { menuBarDisplay.save(to: .standard) }
     }
 
     private var client = CWAClient()
@@ -149,6 +150,7 @@ final class WeatherModel: ObservableObject {
     private func useNewKey(_ key: String) async {
         apiKey = key
         hasKey = true
+        isKeyVerified = false
         canImportLegacyKey = false
         observation = nil
         forecast = nil
@@ -179,6 +181,7 @@ final class WeatherModel: ObservableObject {
                 client = CWAClient()
                 error = .missingKey
                 hasKey = false
+                isKeyVerified = false
                 canImportLegacyKey = false
                 lastAttempt = nil
                 rateLimitUntil = nil
@@ -275,6 +278,7 @@ final class WeatherModel: ObservableObject {
             let latest = try await client.observation(
                 key: key, region: target.region, origin: target.location, bypassCache: bypassCache
             )
+            isKeyVerified = true
             if target == selection {
                 observation = latest
                 error = nil
@@ -290,6 +294,7 @@ final class WeatherModel: ObservableObject {
             switch failure {
             case .unauthorized:
                 apiKey = nil
+                isKeyVerified = false
             case .rateLimited:
                 rateLimitUntil = .now.addingTimeInterval(1_800)
                 scheduleRefresh(after: 1_800)
