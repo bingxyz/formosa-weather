@@ -448,19 +448,13 @@ struct ForecastPanel: View {
                         .position(x: pointX, y: pointY)
                         .allowsHitTesting(false)
 
-                        let halfBadge: CGFloat = switch (hoveredApparent != nil, hoveredRain != nil) {
-                        case (true, true): 82
-                        case (true, false): 66
-                        case (false, true): 58
-                        case (false, false): 42
-                        }
+                        let halfBadge: CGFloat = (hoveredApparent != nil || hoveredRain != nil) ? 62 : 40
                         let clampedX = min(
                             max(pointX, plotFrame.minX + halfBadge),
                             max(plotFrame.minX + halfBadge, plotFrame.maxX - halfBadge)
                         )
                         let arrowOffset = min(max(pointX - clampedX, -(halfBadge - 12)), halfBadge - 12)
-                        // Flip below only when the node is genuinely close to the top edge (< 34pt),
-                        // so mid-height points stay above and high points flip into ample room above the rain labels.
+                        // Compact two-row bubble (~40pt tall): stay above unless the node is right near the top edge.
                         let placeBelow = (pointY - plotFrame.minY) < 34
                         // Keep a consistent 7pt gap between the pointer tip and the 11pt outer halo radius
                         // (11pt halo + 7pt gap + ~21pt half tooltip height = 39pt).
@@ -509,31 +503,20 @@ struct ForecastPanel: View {
 
         return VStack(spacing: 0) {
             if placeBelow { pointer }
-            VStack(spacing: 2) {
-                Text(timeLabel)
-                    .font(.caption2.weight(.medium).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .fixedSize()
-                HStack(spacing: 6) {
-                    Text("\(celsius.formatted(.number.precision(.fractionLength(0...1))))°C")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 12) {
+                    Text(timeLabel)
+                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                         .fixedSize()
-                    if let apparentCelsius {
-                        Text("體感 \(apparentCelsius.formatted(.number.precision(.fractionLength(0...1))))°")
-                            .font(.caption2.weight(.medium).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
                     if let rainPercent {
+                        Spacer(minLength: 4)
                         HStack(spacing: 2) {
-                            Image(systemName: "drop.fill")
-                                .font(.system(size: 9))
+                            Image(systemName: "drop")
+                                .font(.system(size: 9, weight: .medium))
                             Text("\(rainPercent)%")
-                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .font(.caption2.weight(.medium).monospacedDigit())
                                 .lineLimit(1)
                                 .fixedSize()
                         }
@@ -541,9 +524,28 @@ struct ForecastPanel: View {
                         .fixedSize()
                     }
                 }
+
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(celsius.formatted(.number.precision(.fractionLength(0...1))))°C")
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .fixedSize()
+                    if let apparentCelsius {
+                        HStack(spacing: 2) {
+                            Text("體感")
+                                .foregroundStyle(.secondary)
+                            Text("\(apparentCelsius.formatted(.number.precision(.fractionLength(0...1))))°")
+                                .foregroundStyle(.primary)
+                        }
+                        .font(.caption2.monospacedDigit())
+                        .lineLimit(1)
+                        .fixedSize()
+                    }
+                }
                 .fixedSize()
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
             .overlay {
@@ -553,7 +555,7 @@ struct ForecastPanel: View {
             if !placeBelow { pointer }
         }
         .fixedSize()
-        .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
+        .shadow(color: .black.opacity(0.24), radius: 5, y: 2)
     }
 
     private static func plotFrame(in geometry: GeometryProxy, proxy: ChartProxy) -> CGRect {
