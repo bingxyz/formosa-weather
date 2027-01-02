@@ -403,6 +403,7 @@ private struct WeatherPanel: View {
     @State private var isHoveringAdvisoryHeader = false
     @State private var hoveredLampAdvisory: WeatherAdvisory?
     @State private var isHoveringPinButton = false
+    @State private var isHoveringStation = false
     @State private var showsPinLimitNotice = false
     @State private var pinLimitNoticeTask: Task<Void, Never>?
     @Environment(\.colorScheme) private var colorScheme
@@ -1029,6 +1030,16 @@ private struct WeatherPanel: View {
                         systemImage: "humidity"
                     )
                     .monospacedDigit()
+                    .hoverHighlight { hovering in
+                        setObservationTooltip(
+                            hovering ? ObservationTooltip(
+                                id: "humidity",
+                                text: humidityHelp(observation),
+                                placement: .aboveMetricsLeading
+                            ) : nil,
+                            id: "humidity"
+                        )
+                    }
                     .accessibilityLabel("相對濕度")
                     .accessibilityValue(observation.humidity.map { "\($0.formatted())%" } ?? "無資料")
                     Label(windLabel(observation), systemImage: "wind")
@@ -1053,13 +1064,32 @@ private struct WeatherPanel: View {
                 VStack(alignment: .leading, spacing: 2) {
                     let kilometers = (observation.distance / 1_000).formatted(.number.precision(.fractionLength(1)))
                     let reference = model.usesCurrentLocation ? "目前位置" : "\(model.region.district)代表點"
+                    let stationTitle = observation.stationName.hasSuffix("站") ? observation.stationName : "\(observation.stationName)站"
                     HStack(spacing: 4) {
-                        Text("\(observation.stationName)站 · 距\(reference) \(kilometers) 公里")
+                        Text("\(stationTitle) · 距\(reference) \(kilometers) 公里")
                         Image(systemName: "chevron.right")
                             .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(isHoveringStation ? .secondary : .tertiary)
                     }
-                    .hoverHighlight { hovering in
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(
+                                Color.primary.opacity(
+                                    isHoveringStation
+                                        ? (colorScheme == .dark ? 0.16 : 0.11)
+                                        : (colorScheme == .dark ? 0.09 : 0.06)
+                                )
+                            )
+                    )
+                    .padding(.leading, -6)
+                    .padding(.bottom, 1)
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .onHover { hovering in
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            isHoveringStation = hovering
+                        }
                         onStationHover(hovering, observation)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1198,10 +1228,19 @@ private struct WeatherPanel: View {
         return formatted
     }
 
+    private func humidityHelp(_ observation: Observation) -> String {
+        guard let humidity = observation.humidity else { return "相對濕度無資料" }
+        var parts = ["相對濕度 \(humidity.formatted())%"]
+        if let dewPoint = observation.dewPoint {
+            parts.append("露點 \(dewPoint.formatted(.number.precision(.fractionLength(1))))°C")
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private func windHelp(_ observation: Observation) -> String {
         var parts: [String] = []
         if let direction = observation.windDirectionLabel, let degrees = observation.windDirection {
-            parts.append("\(direction)風（\(Int(degrees.rounded()))°）")
+            parts.append("\(direction)風 \(Int(degrees.rounded()))°")
         }
         if let gust = observation.gustSpeed, gust > 0 {
             parts.append("最大陣風 \(gust.formatted()) m/s")
