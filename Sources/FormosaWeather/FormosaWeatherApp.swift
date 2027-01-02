@@ -47,6 +47,9 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         sidePanelController.onRadarOpenChanged = { [weak self] isOpen in
             self?.model.isRadarPanelOpen = isOpen
         }
+        sidePanelController.onDismissPopoverRequested = { [weak self] in
+            self?.popover?.performClose(nil)
+        }
         let contentView = WeatherPanel(
             model: model,
             updateChecker: updateChecker,

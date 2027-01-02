@@ -55,18 +55,35 @@ struct RadarPanelView: View {
     }
 
     private var scopePicker: some View {
-        Picker("顯示範圍", selection: Binding(
-            get: { model.radarScope },
-            set: { newScope in
-                model.loadRadar(scope: newScope)
-            }
-        )) {
+        HStack(spacing: 2) {
             ForEach(RadarScope.allCases) { scope in
-                Text(scope.title).tag(scope)
+                let isSelected = model.radarScope == scope
+                Button {
+                    if model.radarScope != scope {
+                        model.loadRadar(scope: scope)
+                    }
+                } label: {
+                    Text(scope.title)
+                        .font(.caption.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.8)))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(
+                            isSelected
+                                ? AnyShapeStyle(Color.accentColor)
+                                : AnyShapeStyle(.clear),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
         }
-        .labelsHidden()
-        .pickerStyle(.segmented)
+        .padding(2)
+        .background(
+            Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08),
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
     }
 
     private var radarCanvas: some View {
@@ -77,7 +94,7 @@ struct RadarPanelView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(.thinMaterial)
 
-            if let echo = activeEcho, let image = NSImage(data: echo.imageData) {
+            if let echo = activeEcho, let image = radarImage(from: echo.imageData) {
                 GeometryReader { proxy in
                     ZStack(alignment: .topLeading) {
                         Image(nsImage: image)
@@ -153,7 +170,11 @@ struct RadarPanelView: View {
         HStack {
             Text("資料來源：中央氣象署")
             Spacer()
-            Text("藍點：\(model.region.district)")
+            HStack(spacing: 4) {
+                Image(systemName: "mappin.and.ellipse")
+                    .foregroundStyle(Color.accentColor)
+                Text(model.region.name)
+            }
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
@@ -161,9 +182,15 @@ struct RadarPanelView: View {
 
     private var subtitleText: String {
         if let echo = model.radarEcho, echo.scope == model.radarScope {
-            return "\(clockText(echo.date)) 觀測 · \(echo.scope.rawValue)"
+            return "\(clockText(echo.date)) 觀測"
         }
-        return "\(model.radarScope.rawValue) · 每 10 分鐘更新"
+        return "每 10 分鐘更新"
+    }
+
+    private func radarImage(from data: Data) -> NSImage? {
+        guard let image = NSImage(data: data) else { return nil }
+        image.size = NSSize(width: 336, height: 336)
+        return image
     }
 
     private func clockText(_ date: Date) -> String {

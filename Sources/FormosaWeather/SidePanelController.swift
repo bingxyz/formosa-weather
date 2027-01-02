@@ -11,7 +11,10 @@ final class SidePanelController {
     private var showTask: Task<Void, Never>?
     private var hideTask: Task<Void, Never>?
     private var pendingStation: StationPresentation?
+    private var globalClickMonitor: Any?
+    private var localKeyMonitor: Any?
     var onRadarOpenChanged: ((Bool) -> Void)?
+    var onDismissPopoverRequested: (() -> Void)?
 
     private struct StationPresentation {
         let anchorView: NSView
@@ -83,6 +86,7 @@ final class SidePanelController {
             .frame(width: 360)
         )
         present(content: content, width: 360, anchorView: anchorView)
+        installOutsideClickMonitors()
     }
 
     func closeImmediately() {
@@ -95,9 +99,46 @@ final class SidePanelController {
         hideTask?.cancel()
         hideTask = nil
         pendingStation = nil
-        panel?.orderOut(nil)
+        removeOutsideClickMonitors()
+        detachAndHidePanel()
         if wasRadarPinned {
             onRadarOpenChanged?(false)
+        }
+    }
+
+    private func installOutsideClickMonitors() {
+        removeOutsideClickMonitors()
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRadarPinned else { return }
+                self.closeImmediately()
+                self.onDismissPopoverRequested?()
+            }
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            if event.keyCode == 53, let self, self.isRadarPinned {
+                self.closeImmediately()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeOutsideClickMonitors() {
+        if let globalClickMonitor {
+            NSEvent.removeMonitor(globalClickMonitor)
+            self.globalClickMonitor = nil
+        }
+        if let localKeyMonitor {
+            NSEvent.removeMonitor(localKeyMonitor)
+            self.localKeyMonitor = nil
+        }
+    }
+
+    private func detachAndHidePanel() {
+        if let panel {
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
         }
     }
 
@@ -119,7 +160,7 @@ final class SidePanelController {
             try? await Task.sleep(for: .milliseconds(220))
             guard let self, !Task.isCancelled, !self.isRadarPinned,
                   !self.isTriggerHovered, !self.isPanelHovered else { return }
-            self.panel?.orderOut(nil)
+            self.detachAndHidePanel()
         }
     }
 
@@ -147,6 +188,7 @@ final class SidePanelController {
             hosting.rootView = content
         } else {
             hosting = NSHostingController(rootView: content)
+            hosting.sizingOptions = []
             let created = NSPanel(
                 contentRect: NSRect(x: 0, y: 0, width: width, height: 480),
                 styleMask: [.borderless, .nonactivatingPanel],
@@ -158,7 +200,7 @@ final class SidePanelController {
             created.isOpaque = false
             created.backgroundColor = .clear
             created.hasShadow = true
-            created.hidesOnDeactivate = true
+            created.hidesOnDeactivate = false
             created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
             hosting.view.wantsLayer = true
@@ -194,8 +236,7 @@ final class SidePanelController {
         }
 
         guard let anchorWindow = anchorView.window else { return }
-        hosting.view.layoutSubtreeIfNeeded()
-        let fitting = hosting.view.fittingSize
+        let fitting = hosting.sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
         let screenFrame = anchorWindow.screen?.visibleFrame
             ?? NSScreen.main?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -221,6 +262,10 @@ final class SidePanelController {
 
         panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
         panel.invalidateShadow()
+        if panel.parent !== anchorWindow {
+            panel.parent?.removeChildWindow(panel)
+            anchorWindow.addChildWindow(panel, ordered: .above)
+        }
         panel.orderFront(nil)
     }
 
