@@ -175,6 +175,7 @@ struct RadarPanelView: View {
     @State private var viewport = ImageryViewport.identity
     @State private var dragTranslation: CGSize = .zero
     @State private var imageCache = DecodedImageCache()
+    @State private var isSourceLinkHovered = false
 
     private var currentKind: WeatherImageryKind {
         model.imageryOption.kind
@@ -494,7 +495,23 @@ struct RadarPanelView: View {
 
     private var footerRow: some View {
         HStack {
-            Text("資料來源：中央氣象署")
+            Button {
+                NSWorkspace.shared.open(currentKind.webURL)
+            } label: {
+                HStack(spacing: 3) {
+                    Text("資料來源：中央氣象署")
+                        .underline(isSourceLinkHovered)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 8.5, weight: .semibold))
+                }
+                .foregroundStyle(isSourceLinkHovered ? .primary : .secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { isSourceLinkHovered = $0 }
+            .help("在瀏覽器開啟中央氣象署\(currentKind.title)完整版")
+            .accessibilityLabel("在瀏覽器開啟中央氣象署\(currentKind.title)完整版")
+
             Spacer()
             if model.imageryOption.supportsLocationMarker {
                 HStack(spacing: 4) {

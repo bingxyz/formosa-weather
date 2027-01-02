@@ -91,6 +91,10 @@ struct RadarEchoTests {
         #expect(satellite.imageURL.absoluteString.hasSuffix("O-B0028-003.jpg"))
         #expect(satellite.bounds?.minLatitude == -10.0)
         #expect(satellite.bounds?.maxLatitude == 28.299)
+
+        #expect(WeatherImageryKind.radar.webURL.absoluteString == "https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html")
+        #expect(WeatherImageryKind.rainfall.webURL.absoluteString == "https://www.cwa.gov.tw/V8/C/P/Rainfall/Rainfall_QZJ.html")
+        #expect(WeatherImageryKind.satellite.webURL.absoluteString == "https://www.cwa.gov.tw/V8/C/W/OBS_Sat.html")
     }
 
     @Test func rejectsUntrustedOrNonHTTPSProductURL() {

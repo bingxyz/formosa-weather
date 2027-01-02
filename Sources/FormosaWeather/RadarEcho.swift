@@ -27,6 +27,17 @@ enum WeatherImageryKind: String, CaseIterable, Identifiable, Sendable {
     var defaultOption: WeatherImageryOption {
         options[0]
     }
+
+    var webURL: URL {
+        switch self {
+        case .radar:
+            URL(string: "https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html")!
+        case .rainfall:
+            URL(string: "https://www.cwa.gov.tw/V8/C/P/Rainfall/Rainfall_QZJ.html")!
+        case .satellite:
+            URL(string: "https://www.cwa.gov.tw/V8/C/W/OBS_Sat.html")!
+        }
+    }
 }
 
 enum WeatherImageryOption: String, CaseIterable, Identifiable, Sendable {
