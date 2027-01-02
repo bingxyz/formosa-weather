@@ -117,9 +117,22 @@ actor CWAClient {
         let fractionalClock = ISO8601DateFormatter()
         fractionalClock.formatOptions.insert(.withFractionalSeconds)
 
-        let observations = response.records.stations.compactMap { station -> Observation? in
+        let maximumUVDistance: Double = 25_000
+        let maximumUVAltitudeDifference: Double = 500
+        struct UVCandidate {
+            let stationID: String
+            let stationName: String
+            let date: Date
+            let distance: Double
+            let altitude: Double?
+            let uvIndex: Double
+        }
+
+        var primaryCandidates: [(observation: Observation, altitude: Double?)] = []
+        var uvCandidates: [UVCandidate] = []
+
+        for station in response.records.stations {
             guard let elements = station.elements,
-                  let temperature = elements.temperature?.value,
                   let timestamp = station.time?.date,
                   let date = clock.date(from: timestamp) ?? fractionalClock.date(from: timestamp),
                   let name = station.name, !name.isEmpty,
@@ -127,10 +140,25 @@ actor CWAClient {
                   let coordinate = station.geo?.coordinates?.first(where: { $0.name == "WGS84" }),
                   let latitude = coordinate.latitude?.value, (-90...90).contains(latitude),
                   let longitude = coordinate.longitude?.value, (-180...180).contains(longitude)
-            else { return nil }
+            else { continue }
+
+            let age = now.timeIntervalSince(date)
+            guard age >= -60 && age <= dataset.maximumAge else { continue }
 
             let distance = reference.distance(from: CLLocation(latitude: latitude, longitude: longitude))
-            guard distance <= WeatherRegion.maximumStationDistance else { return nil }
+            let altitude = station.geo?.altitude?.value.flatMap { (-100...4_500).contains($0) ? $0 : nil }
+            let uvIndex = elements.uvIndex?.value.flatMap { (0...30).contains($0) ? $0 : nil }
+
+            if let uvIndex, distance <= maximumUVDistance {
+                uvCandidates.append(UVCandidate(
+                    stationID: id, stationName: name, date: date,
+                    distance: distance, altitude: altitude, uvIndex: uvIndex
+                ))
+            }
+
+            guard distance <= WeatherRegion.maximumStationDistance,
+                  let temperature = elements.temperature?.value
+            else { continue }
 
             let weather = elements.weather?.trimmingCharacters(in: .whitespacesAndNewlines)
             let parseDate: (String?) -> Date? = { value in
@@ -156,17 +184,64 @@ actor CWAClient {
                 precipitation: elements.now?.precipitation?.value,
                 dailyHigh: parseExtreme(elements.dailyExtreme?.dailyHigh),
                 dailyLow: parseExtreme(elements.dailyExtreme?.dailyLow),
-                uvIndex: elements.uvIndex?.value.flatMap { (0...30).contains($0) ? $0 : nil },
+                uvIndex: uvIndex,
                 dataset: dataset
             )
-            return observation.isFresh(at: now) ? observation : nil
+            primaryCandidates.append((observation, altitude))
         }
-        guard let closest = observations.min(by: {
+
+        guard let closest = primaryCandidates.min(by: {
+            if $0.observation.distance != $1.observation.distance {
+                return $0.observation.distance < $1.observation.distance
+            }
+            if $0.observation.date != $1.observation.date {
+                return $0.observation.date > $1.observation.date
+            }
+            return $0.observation.stationID < $1.observation.stationID
+        }) else { throw WeatherError.noObservation }
+
+        let primary = closest.observation
+        if primary.uvIndex != nil {
+            return primary
+        }
+
+        let fallbackUV = uvCandidates.filter { candidate in
+            if let primaryAltitude = closest.altitude, let candidateAltitude = candidate.altitude {
+                return abs(candidateAltitude - primaryAltitude) <= maximumUVAltitudeDifference
+            }
+            if let candidateAltitude = candidate.altitude {
+                return candidateAltitude <= maximumUVAltitudeDifference
+            }
+            return true
+        }.min(by: {
             if $0.distance != $1.distance { return $0.distance < $1.distance }
             if $0.date != $1.date { return $0.date > $1.date }
             return $0.stationID < $1.stationID
-        }) else { throw WeatherError.noObservation }
-        return closest
+        })
+
+        guard let fallbackUV else { return primary }
+        return Observation(
+            stationID: primary.stationID,
+            stationName: primary.stationName,
+            date: primary.date,
+            distance: primary.distance,
+            temperature: primary.temperature,
+            weather: primary.weather,
+            humidity: primary.humidity,
+            windSpeed: primary.windSpeed,
+            windDirection: primary.windDirection,
+            gustSpeed: primary.gustSpeed,
+            precipitation: primary.precipitation,
+            dailyHigh: primary.dailyHigh,
+            dailyLow: primary.dailyLow,
+            uvIndex: fallbackUV.uvIndex,
+            uvSource: Observation.UVSource(
+                stationName: fallbackUV.stationName,
+                distance: fallbackUV.distance,
+                date: fallbackUV.date
+            ),
+            dataset: primary.dataset
+        )
     }
 }
 
@@ -210,8 +285,11 @@ private struct ObservationResponse: Decodable {
     }
 
     struct Geography: Decodable {
+        let altitude: FieldNumber?
         let coordinates: [Coordinate]?
-        enum CodingKeys: String, CodingKey { case coordinates = "Coordinates" }
+        enum CodingKeys: String, CodingKey {
+            case altitude = "StationAltitude", coordinates = "Coordinates"
+        }
     }
 
     struct Coordinate: Decodable {

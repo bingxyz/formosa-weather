@@ -165,6 +165,77 @@ struct ObservationTests {
         #expect(make(direction: nil, uv: 11).uvLevel == "危險")
     }
 
+    @Test func fallsBackToNearbyPlainStationForUVWhenPrimaryStationLacksUV() throws {
+        let primaryAuto: [String: Any] = [
+            "StationId": "CAAH60",
+            "StationName": "大安森林",
+            "ObsTime": ["DateTime": "2027-01-01T14:25:00+08:00"],
+            "GeoInfo": [
+                "StationAltitude": "10",
+                "Coordinates": [[
+                    "CoordinateName": "WGS84", "StationLatitude": 25.029, "StationLongitude": 121.527
+                ]]
+            ],
+            "WeatherElement": [
+                "AirTemperature": 18.0, "Weather": "晴", "RelativeHumidity": 60, "WindSpeed": 1.2, "UVIndex": -99
+            ]
+        ]
+        // Closer than taipeiStation, but at 830m altitude — must be excluded for plain primary station.
+        let mountainStation: [String: Any] = [
+            "StationId": "466910",
+            "StationName": "鞍部",
+            "ObsTime": ["DateTime": "2027-01-01T14:20:00+08:00"],
+            "GeoInfo": [
+                "StationAltitude": "837.6",
+                "Coordinates": [[
+                    "CoordinateName": "WGS84", "StationLatitude": 25.038, "StationLongitude": 121.527
+                ]]
+            ],
+            "WeatherElement": [
+                "AirTemperature": 12.0, "Weather": "晴", "RelativeHumidity": 70, "WindSpeed": 3.0, "UVIndex": 9
+            ]
+        ]
+        let taipeiStation: [String: Any] = [
+            "StationId": "466920",
+            "StationName": "臺北",
+            "ObsTime": ["DateTime": "2027-01-01T14:20:00+08:00"],
+            "GeoInfo": [
+                "StationAltitude": "6.3",
+                "Coordinates": [[
+                    "CoordinateName": "WGS84", "StationLatitude": 25.048, "StationLongitude": 121.527
+                ]]
+            ],
+            "WeatherElement": [
+                "AirTemperature": 18.2, "Weather": "晴", "RelativeHumidity": 62, "WindSpeed": 1.5, "UVIndex": 5
+            ]
+        ]
+        // Beyond 25 km — must be excluded when it is the only UV station.
+        let farStation: [String: Any] = [
+            "StationId": "466940",
+            "StationName": "基隆",
+            "ObsTime": ["DateTime": "2027-01-01T14:20:00+08:00"],
+            "GeoInfo": [
+                "StationAltitude": "26.7",
+                "Coordinates": [[
+                    "CoordinateName": "WGS84", "StationLatitude": 25.30, "StationLongitude": 121.74
+                ]]
+            ],
+            "WeatherElement": [
+                "AirTemperature": 16.0, "Weather": "陰", "RelativeHumidity": 75, "WindSpeed": 2.0, "UVIndex": 2
+            ]
+        ]
+
+        let resolved = try parse([primaryAuto, mountainStation, taipeiStation, farStation])
+        #expect(resolved.stationID == "CAAH60")
+        #expect(resolved.uvIndex == 5)
+        #expect(resolved.uvSource?.stationName == "臺北")
+
+        let noNearbyUV = try parse([primaryAuto, mountainStation, farStation])
+        #expect(noNearbyUV.stationID == "CAAH60")
+        #expect(noNearbyUV.uvIndex == nil)
+        #expect(noNearbyUV.uvSource == nil)
+    }
+
     private func parse(
         _ stations: [[String: Any]], dataset: ObservationDataset = .tenMinute
     ) throws -> Observation {

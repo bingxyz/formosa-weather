@@ -6,6 +6,12 @@ struct Observation: Sendable {
         let occurredAt: Date?
     }
 
+    struct UVSource: Sendable, Equatable {
+        let stationName: String
+        let distance: Double
+        let date: Date
+    }
+
     enum Precipitation: Sendable, Equatable {
         case amount(Double)
         case trace
@@ -32,6 +38,7 @@ struct Observation: Sendable {
     let dailyHigh: TemperatureExtreme?
     let dailyLow: TemperatureExtreme?
     let uvIndex: Double?
+    let uvSource: UVSource?
     let dataset: ObservationDataset
 
     init(
@@ -49,6 +56,7 @@ struct Observation: Sendable {
         dailyHigh: TemperatureExtreme? = nil,
         dailyLow: TemperatureExtreme? = nil,
         uvIndex: Double? = nil,
+        uvSource: UVSource? = nil,
         dataset: ObservationDataset
     ) {
         self.stationID = stationID
@@ -65,6 +73,7 @@ struct Observation: Sendable {
         self.dailyHigh = dailyHigh
         self.dailyLow = dailyLow
         self.uvIndex = uvIndex
+        self.uvSource = uvSource
         self.dataset = dataset
     }
 

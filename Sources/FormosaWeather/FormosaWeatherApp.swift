@@ -291,6 +291,7 @@ private struct WeatherPanel: View {
     @State private var choosingRegion = false
     @State private var selectedForecastDate: Date?
     @State private var isHoveringSourceLink = false
+    @State private var hoveredObservationRow: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -368,6 +369,7 @@ private struct WeatherPanel: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .zIndex(10)
             } else if model.isBusy {
                 Text("正在讀取附近測站的氣溫…")
                     .foregroundStyle(.secondary)
@@ -460,6 +462,7 @@ private struct WeatherPanel: View {
                         }
                     }
                 }
+                .zIndex(hoveredObservationRow == 0 ? 10 : 0)
                 HStack(spacing: 12) {
                     Label(
                         observation.apparentTemperature.map {
@@ -468,7 +471,11 @@ private struct WeatherPanel: View {
                         systemImage: "thermometer.medium"
                     )
                     .monospacedDigit()
-                    .help("依測站實測氣溫、相對濕度與風速計算（Steadman 體感公式）")
+                    .hoverDetail(
+                        "依實測氣溫、濕度與風速計算（Steadman 公式）",
+                        placement: .aboveLeading,
+                        onHoverChange: { setHoveredObservationRow(1, isHovered: $0) }
+                    )
                     .accessibilityLabel("體感溫度")
                     .accessibilityValue(
                         observation.apparentTemperature.map {
@@ -484,11 +491,16 @@ private struct WeatherPanel: View {
                     .accessibilityValue(observation.humidity.map { "\($0.formatted())%" } ?? "無資料")
                     Label(windLabel(observation), systemImage: "wind")
                         .monospacedDigit()
-                        .help(windHelp(observation))
+                        .hoverDetail(
+                            windHelp(observation),
+                            placement: .aboveTrailing,
+                            onHoverChange: { setHoveredObservationRow(1, isHovered: $0) }
+                        )
                         .accessibilityLabel("風向與風速")
                         .accessibilityValue(windAccessibilityValue(observation))
                 }
                 .font(.callout)
+                .zIndex(hoveredObservationRow == 1 ? 10 : 0)
 
                 let showsRain = observation.precipitation?.hasRainfall == true
                 let showsUV = (observation.uvIndex ?? 0) > 0
@@ -503,25 +515,36 @@ private struct WeatherPanel: View {
                             HStack(spacing: 3) {
                                 Image(systemName: "sun.max.fill")
                                     .foregroundStyle(uvColor(uv))
-                                Text(uvText(uv, level: observation.uvLevel))
+                                Text("UV")
+                                    .foregroundStyle(.secondary)
+                                Text(uvValueText(uv, level: observation.uvLevel))
+                                    .foregroundStyle(.primary)
                                     .monospacedDigit()
                             }
-                            .help("測站即時紫外線指數")
+                            .hoverDetail(
+                                uvHelp(observation),
+                                placement: .aboveTrailing,
+                                onHoverChange: { setHoveredObservationRow(2, isHovered: $0) }
+                            )
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel("紫外線指數")
-                            .accessibilityValue(uvText(uv, level: observation.uvLevel))
+                            .accessibilityValue(uvAccessibilityValue(observation, uv: uv))
                         }
                         if showsRain, let precipitation = observation.precipitation {
                             HStack(spacing: 3) {
                                 Image(systemName: "cloud.rain.fill")
                                     .foregroundStyle(.blue)
-                                Text("今日累積雨量")
+                                Text("累積雨量")
                                     .foregroundStyle(.secondary)
                                 Text(precipitationValueText(precipitation))
                                     .foregroundStyle(.primary)
                                     .monospacedDigit()
                             }
-                            .help("該測站今日 00:00 起累積降水量")
+                            .hoverDetail(
+                                "該測站今日 00:00 起累積降水量",
+                                placement: .aboveTrailing,
+                                onHoverChange: { setHoveredObservationRow(2, isHovered: $0) }
+                            )
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel("今日累積雨量")
                             .accessibilityValue(precipitationAccessibilityValue(precipitation))
@@ -530,6 +553,7 @@ private struct WeatherPanel: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .zIndex(hoveredObservationRow == 2 ? 10 : 0)
             }
         }
     }
@@ -548,10 +572,22 @@ private struct WeatherPanel: View {
         .font(.caption)
         .monospacedDigit()
         .fixedSize()
-        .help(dailyExtremeHelp(observation))
+        .hoverDetail(
+            dailyExtremeHelp(observation),
+            placement: .belowTrailing,
+            onHoverChange: { setHoveredObservationRow(0, isHovered: $0) }
+        )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("今日測站實測極值")
         .accessibilityValue(dailyExtremeHelp(observation))
+    }
+
+    private func setHoveredObservationRow(_ row: Int, isHovered: Bool) {
+        if isHovered {
+            hoveredObservationRow = row
+        } else if hoveredObservationRow == row {
+            hoveredObservationRow = nil
+        }
     }
 
     private func dailyExtremeHelp(_ observation: Observation) -> String {
@@ -622,12 +658,26 @@ private struct WeatherPanel: View {
         }
     }
 
-    private func uvText(_ uv: Double, level: String?) -> String {
+    private func uvHelp(_ observation: Observation) -> String {
+        guard let source = observation.uvSource else {
+            return "紫外線來自 \(observation.stationName)站（\(shortClockTime(observation.date)) 觀測）"
+        }
+        let kilometers = (source.distance / 1_000).formatted(.number.precision(.fractionLength(1)))
+        return "紫外線來自 \(source.stationName)站（距 \(kilometers) 公里 · \(shortClockTime(source.date)) 觀測）"
+    }
+
+    private func uvAccessibilityValue(_ observation: Observation, uv: Double) -> String {
+        let base = uvValueText(uv, level: observation.uvLevel)
+        guard let source = observation.uvSource else { return base }
+        return "\(base)，來自 \(source.stationName)站"
+    }
+
+    private func uvValueText(_ uv: Double, level: String?) -> String {
         let value = uv.formatted(.number.precision(.fractionLength(0...1)))
         if let level {
-            return "UV \(value) \(level)"
+            return "\(value) \(level)"
         }
-        return "UV \(value)"
+        return value
     }
 
     private func uvColor(_ uv: Double) -> Color {
@@ -691,5 +741,91 @@ struct WeatherSymbolImage: View {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: weight))
         }
+    }
+}
+
+private enum HoverTooltipPlacement {
+    case aboveLeading
+    case aboveTrailing
+    case belowTrailing
+}
+
+private struct HoverDetailModifier: ViewModifier {
+    let text: String
+    let placement: HoverTooltipPlacement
+    let onHoverChange: (Bool) -> Void
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(isHovered ? Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08) : .clear)
+            )
+            .padding(.horizontal, -5)
+            .padding(.vertical, -2)
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                onHoverChange(hovering)
+                withAnimation(.easeOut(duration: 0.12)) {
+                    isHovered = hovering
+                }
+            }
+            .overlay(alignment: overlayAlignment) {
+                if isHovered && !text.isEmpty {
+                    tooltipBubble
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            .zIndex(isHovered ? 50 : 0)
+    }
+
+    private var overlayAlignment: Alignment {
+        switch placement {
+        case .aboveLeading: .topLeading
+        case .aboveTrailing: .topTrailing
+        case .belowTrailing: .bottomTrailing
+        }
+    }
+
+    @ViewBuilder
+    private var tooltipBubble: some View {
+        let bubble = Text(text)
+            .font(.caption)
+            .foregroundStyle(.primary)
+            .monospacedDigit()
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(colorScheme == .dark ? Color(white: 0.16) : Color(white: 0.99))
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.18), radius: 6, y: 2)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12), lineWidth: 0.5)
+            )
+
+        switch placement {
+        case .aboveLeading, .aboveTrailing:
+            bubble.alignmentGuide(.top) { $0[.bottom] + 6 }
+        case .belowTrailing:
+            bubble.alignmentGuide(.bottom) { $0[.top] - 6 }
+        }
+    }
+}
+
+private extension View {
+    func hoverDetail(
+        _ text: String,
+        placement: HoverTooltipPlacement,
+        onHoverChange: @escaping (Bool) -> Void = { _ in }
+    ) -> some View {
+        modifier(HoverDetailModifier(text: text, placement: placement, onHoverChange: onHoverChange))
     }
 }
