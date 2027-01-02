@@ -7,7 +7,17 @@ struct FormosaWeatherApp: App {
     @NSApplicationDelegateAdaptor(WeatherAppDelegate.self) private var delegate
 
     var body: some Scene {
-        Settings { EmptyView() }
+        Settings {
+            EmptyView()
+        }
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("設定…") {
+                    delegate.showSettings()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+        }
     }
 }
 
