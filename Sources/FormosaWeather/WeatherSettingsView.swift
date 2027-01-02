@@ -51,6 +51,7 @@ struct WeatherSettingsView: View {
 
             Section("一般") {
                 LaunchAtLoginSetting()
+                Toggle("自動檢查更新", isOn: $updateChecker.automaticallyChecksForUpdates)
                 LabeledContent("版本") {
                     HStack(spacing: 8) {
                         Text("v\(updateChecker.currentVersionString)")

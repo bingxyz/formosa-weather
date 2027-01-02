@@ -49,4 +49,21 @@ struct UpdateCheckerTests {
         """.utf8)
         #expect(UpdateChecker.parseLatestRelease(insecureData) == nil)
     }
+
+    @Test @MainActor func autoCheckPreferenceDefaultsToEnabledAndPersists() throws {
+        let name = "formosa-weather-update-tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let checker = UpdateChecker(currentVersionString: "0.5.0", defaults: defaults)
+        #expect(checker.automaticallyChecksForUpdates)
+
+        checker.automaticallyChecksForUpdates = false
+        checker.checkForUpdates(userInitiated: false)
+        #expect(checker.status == .idle)
+        #expect(checker.availableRelease == nil)
+
+        let reopened = UpdateChecker(currentVersionString: "0.5.0", defaults: defaults)
+        #expect(!reopened.automaticallyChecksForUpdates)
+    }
 }

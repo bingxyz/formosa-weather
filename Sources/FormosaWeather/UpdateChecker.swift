@@ -53,29 +53,57 @@ enum UpdateStatus: Equatable {
 final class UpdateChecker: ObservableObject {
     static let latestReleaseEndpoint = URL(string: "https://api.github.com/repos/bingxyz/formosa-weather/releases/latest")!
     static let releasesPageURL = URL(string: "https://github.com/bingxyz/formosa-weather/releases")!
+    private static let autoCheckKey = "automaticallyChecksForUpdates"
 
     @Published private(set) var status: UpdateStatus = .idle
+    @Published var automaticallyChecksForUpdates: Bool {
+        didSet {
+            defaults.set(automaticallyChecksForUpdates, forKey: Self.autoCheckKey)
+            if !automaticallyChecksForUpdates {
+                checkTask?.cancel()
+                checkTask = nil
+                status = .idle
+            } else if !oldValue {
+                checkForUpdates(userInitiated: false)
+            }
+        }
+    }
 
     let currentVersionString: String
     let currentVersion: AppVersion?
+    private let defaults: UserDefaults
+    private var checkTask: Task<Void, Never>?
 
     var availableRelease: UpdateRelease? {
+        guard automaticallyChecksForUpdates else { return nil }
         if case let .available(release) = status { return release }
         return nil
     }
 
-    init(currentVersionString: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0") {
+    init(
+        currentVersionString: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0",
+        defaults: UserDefaults = .standard
+    ) {
         self.currentVersionString = currentVersionString
         self.currentVersion = AppVersion(currentVersionString)
+        self.defaults = defaults
+        self.automaticallyChecksForUpdates = defaults.object(forKey: Self.autoCheckKey) as? Bool ?? true
     }
 
     func checkForUpdates(userInitiated: Bool, completion: (@MainActor (UpdateStatus) -> Void)? = nil) {
+        guard userInitiated || automaticallyChecksForUpdates else { return }
         guard status != .checking else { return }
         let previousAvailable = availableRelease
         status = .checking
 
-        Task {
+        checkTask?.cancel()
+        checkTask = Task {
             let result = await fetchLatestStatus(userInitiated: userInitiated, previousAvailable: previousAvailable)
+            guard !Task.isCancelled else { return }
+            if !userInitiated && !self.automaticallyChecksForUpdates {
+                self.status = .idle
+                return
+            }
             self.status = result
             completion?(result)
         }
