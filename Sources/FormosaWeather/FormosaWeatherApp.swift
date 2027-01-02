@@ -477,8 +477,9 @@ private struct WeatherPanel: View {
 
     private func advisoryBanner(_ advisories: [WeatherAdvisory]) -> some View {
         let primary = advisories[0]
-        let tint = advisoryColor(for: primary)
-        let extraCount = advisories.count - 1
+        let bannerTone = highestAdvisoryTone(in: advisories)
+        let tint = advisoryToneColor(bannerTone)
+        let isMultiple = advisories.count > 1
 
         return VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -487,29 +488,47 @@ private struct WeatherPanel: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: primary.symbolName)
-                        .foregroundStyle(advisoryIconColor(for: primary))
-                        .font(.callout.weight(.semibold))
-                    Text(primary.title)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if let lamp = primary.lamp {
-                        advisoryLampBadge(lamp)
-                    }
-                    if extraCount > 0 {
-                        Text("+\(extraCount)")
-                            .font(.caption2.weight(.medium).monospacedDigit())
+                    if isMultiple {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(tint)
+                            .font(.callout.weight(.semibold))
+                        Text("氣象警特報")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text("\(advisories.count) 項")
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09), in: Capsule())
-                    }
-                    Spacer(minLength: 4)
-                    if let endTime = primary.endTime, !showingAdvisories {
-                        Text("至 \(observationTime(endTime))")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        HStack(spacing: 6) {
+                            ForEach(advisories.prefix(3)) { item in
+                                Image(systemName: item.symbolName)
+                                    .font(.callout.weight(.medium))
+                                    .foregroundStyle(advisoryIconColor(for: item))
+                            }
+                            if advisories.count > 3 {
+                                Text("+\(advisories.count - 3)")
+                                    .font(.caption2.weight(.medium).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        Image(systemName: primary.symbolName)
+                            .foregroundStyle(advisoryIconColor(for: primary))
+                            .font(.callout.weight(.semibold))
+                        Text(primary.title)
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if let lamp = primary.lamp {
+                            advisoryLampBadge(lamp)
+                        }
+                        Spacer(minLength: 4)
+                        if let endTime = primary.endTime, !showingAdvisories {
+                            Text("至 \(observationTime(endTime))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Image(systemName: showingAdvisories ? "chevron.up" : "chevron.down")
                         .font(.caption2.weight(.semibold))
@@ -583,14 +602,60 @@ private struct WeatherPanel: View {
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(tint.opacity(colorScheme == .dark ? 0.16 : 0.10))
+                .fill(bannerTone == .neutral
+                    ? Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05)
+                    : tint.opacity(colorScheme == .dark ? 0.16 : 0.10))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(tint.opacity(colorScheme == .dark ? 0.40 : 0.28), lineWidth: 0.75)
+                .strokeBorder(bannerTone == .neutral
+                    ? Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.14)
+                    : tint.opacity(colorScheme == .dark ? 0.40 : 0.28), lineWidth: 0.75)
         )
         .onChange(of: model.region.id) { _ in
             showingAdvisories = false
+        }
+    }
+
+    private enum AdvisoryBannerTone: Int, Comparable {
+        case neutral = 0
+        case yellow = 1
+        case orange = 2
+        case red = 3
+
+        static func < (lhs: AdvisoryBannerTone, rhs: AdvisoryBannerTone) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
+    }
+
+    private func highestAdvisoryTone(in advisories: [WeatherAdvisory]) -> AdvisoryBannerTone {
+        advisories.map(advisoryTone(for:)).max() ?? .neutral
+    }
+
+    private func advisoryTone(for advisory: WeatherAdvisory) -> AdvisoryBannerTone {
+        if let lamp = advisory.lamp {
+            switch lamp {
+            case .yellow: return .yellow
+            case .orange: return .orange
+            case .red: return .red
+            }
+        }
+        let combined = "\(advisory.title) \(advisory.phenomena ?? "") \(advisory.significance ?? "")"
+        if combined.contains("颱風") || combined.contains("超大豪雨") {
+            return .red
+        }
+        if combined.contains("豪雨") || combined.contains("大豪雨") {
+            return .orange
+        }
+        return .neutral
+    }
+
+    private func advisoryToneColor(_ tone: AdvisoryBannerTone) -> Color {
+        switch tone {
+        case .red: lampColor(.red)
+        case .orange: lampColor(.orange)
+        case .yellow: lampColor(.yellow)
+        case .neutral: .secondary
         }
     }
 
