@@ -212,7 +212,7 @@ actor CWAClient {
         parse: (Data) throws -> [WeatherAdvisory]
     ) async -> [WeatherAdvisory] {
         let now = Date.now
-        let lifetime: TimeInterval = 600
+        let lifetime: TimeInterval = 540
         if let cached = advisoryCache[dataset], !bypassCache,
            (0..<lifetime).contains(now.timeIntervalSince(cached.fetchedAt)) {
             let started = Date.now
@@ -243,7 +243,7 @@ actor CWAClient {
         _ dataset: ObservationDataset, key: String, region: WeatherRegion, origin: GeoPoint?, bypassCache: Bool
     ) async throws -> Observation {
         let now = Date.now
-        let lifetime: TimeInterval = dataset == .tenMinute ? 600 : 3_600
+        let lifetime: TimeInterval = dataset == .tenMinute ? 540 : 3_300
         let category: RequestEvent.Category = dataset == .tenMinute ? .tenMinuteObservation : .hourlyObservation
         let data: Data
         if let cached = observationData[dataset], !bypassCache,
