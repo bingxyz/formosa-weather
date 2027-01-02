@@ -328,19 +328,19 @@ struct RadarPanelView: View {
             .accessibilityLabel("縮小影像")
 
             Button {
+                guard viewport.isZoomed else { return }
                 withAnimation(.easeOut(duration: 0.16)) {
                     viewport = .identity
                 }
             } label: {
                 Text(label)
-                    .font(.caption2.weight(current.isZoomed ? .semibold : .regular))
+                    .font(.caption2.weight(current.isZoomed ? .semibold : .medium))
                     .monospacedDigit()
-                    .foregroundStyle(current.isZoomed ? .primary : .secondary)
+                    .foregroundStyle(current.isZoomed ? Color.primary : Color.primary.opacity(0.82))
                     .frame(minWidth: 32, minHeight: 20)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!current.isZoomed)
             .help(current.isZoomed ? "重設縮放" : "目前縮放倍率")
             .accessibilityLabel("重設縮放")
 
