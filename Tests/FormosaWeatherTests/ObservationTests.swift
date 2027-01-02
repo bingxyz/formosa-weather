@@ -236,6 +236,72 @@ struct ObservationTests {
         #expect(noNearbyUV.uvSource == nil)
     }
 
+    @Test func parsesDetailedStationFieldsAndComputesDewPointBeaufortAndSolarTimes() throws {
+        let detailed: [String: Any] = [
+            "StationId": "466920",
+            "StationName": "臺北",
+            "ObsTime": ["DateTime": "2027-01-01T14:20:00+08:00"],
+            "GeoInfo": [
+                "StationAltitude": "6.3",
+                "CountyName": "臺北市",
+                "TownName": "中正區",
+                "Coordinates": [[
+                    "CoordinateName": "WGS84", "StationLatitude": 25.037, "StationLongitude": 121.515
+                ]]
+            ],
+            "WeatherElement": [
+                "AirTemperature": 18.5,
+                "Weather": "晴",
+                "RelativeHumidity": 58,
+                "WindSpeed": 2.3,
+                "WindDirection": 46.0,
+                "AirPressure": "1024.3",
+                "VisibilityDescription": "16-20",
+                "SunshineDuration": "3.4",
+                "GustInfo": [
+                    "PeakGustSpeed": "6.8",
+                    "Occurred_at": [
+                        "WindDirection": "50.0",
+                        "DateTime": "2027-01-01T13:42:00+08:00"
+                    ]
+                ]
+            ]
+        ]
+
+        let obs = try parse([detailed])
+        #expect(obs.airPressure == 1024.3)
+        #expect(obs.visibility == "16-20")
+        #expect(obs.sunshineDuration == 3.4)
+        #expect(obs.altitude == 6.3)
+        #expect(obs.administrativeArea == "臺北市中正區")
+        #expect(obs.gustDirection == 50.0)
+        #expect(obs.gustDirectionLabel == "東北")
+        #expect(obs.gustOccurredAt != nil)
+        #expect(obs.beaufortScale == 2)
+        let dewPoint = try #require(obs.dewPoint)
+        #expect(abs(dewPoint - 10.1) < 0.2)
+
+        let solar = try #require(SolarTimes.calculate(
+            for: now,
+            latitude: WeatherRegion.daan.latitude,
+            longitude: WeatherRegion.daan.longitude
+        ))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let sunriseHour = calendar.component(.hour, from: solar.sunrise)
+        let sunsetHour = calendar.component(.hour, from: solar.sunset)
+        #expect(sunriseHour == 6)
+        #expect(sunsetHour == 17)
+        let progress = try #require(solar.daylightProgress(at: now))
+        #expect((0.5...0.9).contains(progress))
+        let status = solar.statusText(
+            at: now,
+            latitude: WeatherRegion.daan.latitude,
+            longitude: WeatherRegion.daan.longitude
+        )
+        #expect(status.hasPrefix("距日落 "))
+    }
+
     private func parse(
         _ stations: [[String: Any]], dataset: ObservationDataset = .tenMinute
     ) throws -> Observation {

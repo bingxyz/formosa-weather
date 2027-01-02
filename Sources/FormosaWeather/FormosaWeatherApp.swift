@@ -12,10 +12,11 @@ struct FormosaWeatherApp: App {
 }
 
 @MainActor
-final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSPopoverDelegate {
     let model = WeatherModel()
     let menuBarLabelImage = MenuBarLabelImage()
     let updateChecker = UpdateChecker()
+    private let stationDetailController = StationDetailPanelController()
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var settingsWindow: NSWindow?
@@ -46,7 +47,20 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         let contentView = WeatherPanel(
             model: model,
             updateChecker: updateChecker,
-            openSettings: { [weak self] in self?.showSettings() }
+            openSettings: { [weak self] in self?.showSettings() },
+            onStationHover: { [weak self] hovering, observation in
+                guard let self else { return }
+                self.stationDetailController.setTriggerHovered(
+                    hovering,
+                    anchorView: self.popover?.contentViewController?.view,
+                    observation: observation,
+                    region: self.model.region,
+                    usesCurrentLocation: self.model.usesCurrentLocation
+                )
+            },
+            onCloseStationDetail: { [weak self] in
+                self?.stationDetailController.closeImmediately()
+            }
         )
         let hostingController = NSHostingController(rootView: contentView)
         hostingController.sizingOptions = .preferredContentSize
@@ -54,8 +68,13 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         popover.contentViewController = hostingController
         self.popover = popover
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        stationDetailController.closeImmediately()
     }
 
     private func observeMenuBarUpdates() {
@@ -374,6 +393,8 @@ private struct WeatherPanel: View {
     @ObservedObject var model: WeatherModel
     @ObservedObject var updateChecker: UpdateChecker
     let openSettings: () -> Void
+    let onStationHover: (Bool, Observation) -> Void
+    let onCloseStationDetail: () -> Void
     @State private var choosingRegion = false
     @State private var selectedForecastDate: Date?
     @State private var isHoveringSourceLink = false
@@ -423,6 +444,7 @@ private struct WeatherPanel: View {
                     isHoveringPinButton = false
                     showsPinLimitNotice = false
                     pinLimitNoticeTask?.cancel()
+                    onCloseStationDetail()
                     choosingRegion = true
                 } label: {
                     HStack(spacing: 4) {
@@ -1031,7 +1053,15 @@ private struct WeatherPanel: View {
                 VStack(alignment: .leading, spacing: 2) {
                     let kilometers = (observation.distance / 1_000).formatted(.number.precision(.fractionLength(1)))
                     let reference = model.usesCurrentLocation ? "目前位置" : "\(model.region.district)代表點"
-                    Text("\(observation.stationName)站 · 距\(reference) \(kilometers) 公里")
+                    HStack(spacing: 4) {
+                        Text("\(observation.stationName)站 · 距\(reference) \(kilometers) 公里")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .hoverHighlight { hovering in
+                        onStationHover(hovering, observation)
+                    }
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("觀測於 \(observationTime(observation.date))")
                         Spacer(minLength: 4)

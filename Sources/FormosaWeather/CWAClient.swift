@@ -265,7 +265,12 @@ actor CWAClient {
                   let temperature = elements.temperature?.value
             else { continue }
 
-            let weather = elements.weather?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanText: (String?) -> String? = { value in
+                guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !["", "-99", "-99.0", "X", "-"].contains(trimmed)
+                else { return nil }
+                return trimmed
+            }
             let parseDate: (String?) -> Date? = { value in
                 guard let value else { return nil }
                 return clock.date(from: value) ?? fractionalClock.date(from: value)
@@ -279,13 +284,26 @@ actor CWAClient {
                     occurredAt: parseDate(info.occurredAt?.date)
                 )
             }
+            let gustSpeed = elements.gustInfo?.peakGustSpeed?.value.flatMap { $0 >= 0 ? $0 : nil }
+            let gustDirection = gustSpeed == nil
+                ? nil
+                : elements.gustInfo?.occurredAt?.windDirection?.value.flatMap { (0...360).contains($0) ? $0 : nil }
+            let gustOccurredAt = gustSpeed == nil ? nil : parseDate(elements.gustInfo?.occurredAt?.date)
             let observation = Observation(
                 stationID: id, stationName: name, date: date, distance: distance,
-                temperature: temperature, weather: weather.flatMap { ["", "-99", "X", "-"].contains($0) ? nil : $0 },
+                temperature: temperature, weather: cleanText(elements.weather),
                 humidity: elements.humidity?.value.flatMap { (0...100).contains($0) ? $0 : nil },
                 windSpeed: elements.windSpeed?.value.flatMap { $0 >= 0 ? $0 : nil },
                 windDirection: elements.windDirection?.value.flatMap { (0...360).contains($0) ? $0 : nil },
-                gustSpeed: elements.gustInfo?.peakGustSpeed?.value.flatMap { $0 >= 0 ? $0 : nil },
+                gustSpeed: gustSpeed,
+                gustDirection: gustDirection,
+                gustOccurredAt: gustOccurredAt,
+                airPressure: elements.airPressure?.value.flatMap { (800...1_100).contains($0) ? $0 : nil },
+                visibility: cleanText(elements.visibility),
+                sunshineDuration: elements.sunshineDuration?.value.flatMap { (0...24).contains($0) ? $0 : nil },
+                altitude: altitude,
+                countyName: cleanText(station.geo?.countyName),
+                townName: cleanText(station.geo?.townName),
                 precipitation: elements.now?.precipitation?.value,
                 dailyHigh: parseExtreme(elements.dailyExtreme?.dailyHigh),
                 dailyLow: parseExtreme(elements.dailyExtreme?.dailyLow),
@@ -336,6 +354,14 @@ actor CWAClient {
             windSpeed: primary.windSpeed,
             windDirection: primary.windDirection,
             gustSpeed: primary.gustSpeed,
+            gustDirection: primary.gustDirection,
+            gustOccurredAt: primary.gustOccurredAt,
+            airPressure: primary.airPressure,
+            visibility: primary.visibility,
+            sunshineDuration: primary.sunshineDuration,
+            altitude: primary.altitude,
+            countyName: primary.countyName,
+            townName: primary.townName,
             precipitation: primary.precipitation,
             dailyHigh: primary.dailyHigh,
             dailyLow: primary.dailyLow,
@@ -391,9 +417,14 @@ private struct ObservationResponse: Decodable {
 
     struct Geography: Decodable {
         let altitude: FieldNumber?
+        let countyName: String?
+        let townName: String?
         let coordinates: [Coordinate]?
         enum CodingKeys: String, CodingKey {
-            case altitude = "StationAltitude", coordinates = "Coordinates"
+            case altitude = "StationAltitude"
+            case countyName = "CountyName"
+            case townName = "TownName"
+            case coordinates = "Coordinates"
         }
     }
 
@@ -413,6 +444,9 @@ private struct ObservationResponse: Decodable {
         let humidity: FieldNumber?
         let windSpeed: FieldNumber?
         let windDirection: FieldNumber?
+        let airPressure: FieldNumber?
+        let visibility: String?
+        let sunshineDuration: FieldNumber?
         let gustInfo: GustInfo?
         let now: Now?
         let dailyExtreme: DailyExtreme?
@@ -421,14 +455,28 @@ private struct ObservationResponse: Decodable {
         enum CodingKeys: String, CodingKey {
             case temperature = "AirTemperature", weather = "Weather"
             case humidity = "RelativeHumidity", windSpeed = "WindSpeed"
-            case windDirection = "WindDirection", gustInfo = "GustInfo"
-            case now = "Now", dailyExtreme = "DailyExtreme", uvIndex = "UVIndex"
+            case windDirection = "WindDirection", airPressure = "AirPressure"
+            case visibility = "VisibilityDescription", sunshineDuration = "SunshineDuration"
+            case gustInfo = "GustInfo", now = "Now", dailyExtreme = "DailyExtreme", uvIndex = "UVIndex"
         }
     }
 
     struct GustInfo: Decodable {
         let peakGustSpeed: FieldNumber?
-        enum CodingKeys: String, CodingKey { case peakGustSpeed = "PeakGustSpeed" }
+        let occurredAt: GustOccurredAt?
+        enum CodingKeys: String, CodingKey {
+            case peakGustSpeed = "PeakGustSpeed"
+            case occurredAt = "Occurred_at"
+        }
+    }
+
+    struct GustOccurredAt: Decodable {
+        let windDirection: FieldNumber?
+        let date: String?
+        enum CodingKeys: String, CodingKey {
+            case windDirection = "WindDirection"
+            case date = "DateTime"
+        }
     }
 
     struct Now: Decodable {
