@@ -1,25 +1,82 @@
 import CoreGraphics
 import Foundation
 
-enum RadarScope: String, CaseIterable, Identifiable, Sendable {
-    case local = "O-A0058-003"
-    case wide = "O-A0058-001"
+enum WeatherImageryKind: String, CaseIterable, Identifiable, Sendable {
+    case radar
+    case rainfall
+    case satellite
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .local: "臺灣鄰近"
-        case .wide: "較大範圍"
+        case .radar: "雷達回波"
+        case .rainfall: "累積雨量"
+        case .satellite: "衛星雲圖"
         }
     }
 
-    var defaultBounds: RadarBounds {
+    var options: [WeatherImageryOption] {
         switch self {
-        case .local:
+        case .radar: [.radarLocal, .radarWide]
+        case .rainfall: [.rainfallFine, .rainfallCoarse]
+        case .satellite: [.satelliteTaiwan, .satelliteEastAsia]
+        }
+    }
+
+    var defaultOption: WeatherImageryOption {
+        options[0]
+    }
+}
+
+enum WeatherImageryOption: String, CaseIterable, Identifiable, Sendable {
+    case radarLocal = "O-A0058-003"
+    case radarWide = "O-A0058-001"
+    case rainfallFine = "O-A0040-002"
+    case rainfallCoarse = "O-A0040-001"
+    case satelliteTaiwan = "O-B0028-003"
+    case satelliteEastAsia = "O-B0028-002"
+
+    var id: String { rawValue }
+
+    var kind: WeatherImageryKind {
+        switch self {
+        case .radarLocal, .radarWide: .radar
+        case .rainfallFine, .rainfallCoarse: .rainfall
+        case .satelliteTaiwan, .satelliteEastAsia: .satellite
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .radarLocal: "臺灣鄰近"
+        case .radarWide: "較大範圍"
+        case .rainfallFine: "小間距"
+        case .rainfallCoarse: "大間距"
+        case .satelliteTaiwan: "臺灣"
+        case .satelliteEastAsia: "東亞"
+        }
+    }
+
+    var cacheLifetime: TimeInterval {
+        switch kind {
+        case .radar, .satellite: 600
+        case .rainfall: 1_800
+        }
+    }
+
+    var supportsLocationMarker: Bool {
+        kind == .radar
+    }
+
+    var defaultBounds: RadarBounds? {
+        switch self {
+        case .radarLocal:
             RadarBounds(minLatitude: 20.5, maxLatitude: 26.5, minLongitude: 118.0, maxLongitude: 124.0)
-        case .wide:
+        case .radarWide:
             RadarBounds(minLatitude: 17.75, maxLatitude: 29.25, minLongitude: 115.0, maxLongitude: 126.5)
+        case .rainfallFine, .rainfallCoarse, .satelliteTaiwan, .satelliteEastAsia:
+            nil
         }
     }
 }
@@ -49,24 +106,37 @@ struct RadarBounds: Equatable, Sendable {
 
     private static func parseRange(_ text: String?) -> (Double, Double)? {
         guard let text else { return nil }
-        let parts = text.split(separator: "-").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard parts.count == 2, let low = Double(parts[0]), let high = Double(parts[1]) else { return nil }
+        // Handle negative latitudes such as "-90.0-90.0" by splitting on a hyphen preceded by a digit.
+        var splitIndex: String.Index?
+        var previousWasDigit = false
+        for index in text.indices {
+            let ch = text[index]
+            if ch == "-", previousWasDigit {
+                splitIndex = index
+                break
+            }
+            previousWasDigit = ch.isNumber
+        }
+        guard let splitIndex else { return nil }
+        let lowText = text[..<splitIndex].trimmingCharacters(in: .whitespaces)
+        let highText = text[text.index(after: splitIndex)...].trimmingCharacters(in: .whitespaces)
+        guard let low = Double(lowText), let high = Double(highText) else { return nil }
         return (low, high)
     }
 }
 
-struct RadarEchoMetadata: Equatable, Sendable {
-    let scope: RadarScope
+struct WeatherImageryMetadata: Equatable, Sendable {
+    let option: WeatherImageryOption
     let date: Date
     let imageURL: URL
-    let bounds: RadarBounds
+    let bounds: RadarBounds?
 }
 
-struct RadarEcho: Sendable {
-    let scope: RadarScope
+struct WeatherImagery: Sendable {
+    let option: WeatherImageryOption
     let date: Date
     let imageData: Data
-    let bounds: RadarBounds
+    let bounds: RadarBounds?
 }
 
 enum RadarEchoParser {
@@ -77,11 +147,12 @@ enum RadarEchoParser {
         return host.hasSuffix(".cwa.gov.tw") || host == "cwaopendata.s3.ap-northeast-1.amazonaws.com"
     }
 
-    static func parseMetadata(from data: Data, scope: RadarScope) throws -> RadarEchoMetadata {
-        let response = try JSONDecoder().decode(RadarFileResponse.self, from: data)
+    static func parseMetadata(from data: Data, option: WeatherImageryOption) throws -> WeatherImageryMetadata {
+        let response = try JSONDecoder().decode(ImageryFileResponse.self, from: data)
         let dataset = response.cwaopendata.dataset
 
-        guard let urlString = dataset.resource.productURL,
+        let productURL = dataset.resource?.productURL ?? dataset.upperResource?.productURL
+        guard let urlString = productURL,
               let url = URL(string: urlString),
               isTrustedHost(url)
         else {
@@ -91,23 +162,28 @@ enum RadarEchoParser {
         let clock = ISO8601DateFormatter()
         let fractionalClock = ISO8601DateFormatter()
         fractionalClock.formatOptions.insert(.withFractionalSeconds)
-        guard let dateText = dataset.dateTime,
+        let rawDate = dataset.dateTime
+            ?? dataset.obsTime?.dateTime
+            ?? dataset.obsTime?.lowercaseDatetime
+        guard let dateText = rawDate,
               let date = clock.date(from: dateText) ?? fractionalClock.date(from: dateText)
         else {
             throw WeatherError.invalidResponse
         }
 
         let params = dataset.datasetInfo?.parameterSet
-        let bounds = RadarBounds.parse(
-            latitudeRange: params?.latitudeRange,
-            longitudeRange: params?.longitudeRange
-        ) ?? scope.defaultBounds
+        let geo = dataset.geoInfo
+        let parsedBounds = RadarBounds.parse(
+            latitudeRange: params?.latitudeRange ?? geo?.latitudeRange,
+            longitudeRange: params?.longitudeRange ?? geo?.longitudeRange
+        )
+        let bounds = option.supportsLocationMarker ? (parsedBounds ?? option.defaultBounds) : parsedBounds
 
-        return RadarEchoMetadata(scope: scope, date: date, imageURL: url, bounds: bounds)
+        return WeatherImageryMetadata(option: option, date: date, imageURL: url, bounds: bounds)
     }
 }
 
-private struct RadarFileResponse: Decodable {
+private struct ImageryFileResponse: Decodable {
     let cwaopendata: Root
 
     struct Root: Decodable {
@@ -116,27 +192,43 @@ private struct RadarFileResponse: Decodable {
 
     struct Dataset: Decodable {
         let datasetInfo: DatasetInfo?
-        let resource: Resource
+        let geoInfo: GeoRange?
+        let resource: Resource?
+        let upperResource: Resource?
         let dateTime: String?
+        let obsTime: ObsTime?
 
         enum CodingKeys: String, CodingKey {
             case datasetInfo
+            case geoInfo = "GeoInfo"
             case resource
+            case upperResource = "Resource"
             case dateTime = "DateTime"
+            case obsTime = "ObsTime"
         }
     }
 
     struct DatasetInfo: Decodable {
-        let parameterSet: ParameterSet?
+        let parameterSet: GeoRange?
     }
 
-    struct ParameterSet: Decodable {
+    struct GeoRange: Decodable {
         let longitudeRange: String?
         let latitudeRange: String?
 
         enum CodingKeys: String, CodingKey {
             case longitudeRange = "LongitudeRange"
             case latitudeRange = "LatitudeRange"
+        }
+    }
+
+    struct ObsTime: Decodable {
+        let dateTime: String?
+        let lowercaseDatetime: String?
+
+        enum CodingKeys: String, CodingKey {
+            case dateTime = "DateTime"
+            case lowercaseDatetime = "Datetime"
         }
     }
 

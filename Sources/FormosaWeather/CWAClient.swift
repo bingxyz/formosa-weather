@@ -43,7 +43,7 @@ actor CWAClient {
     private let session: URLSession
     private var observationData: [ObservationDataset: (data: Data, fetchedAt: Date)] = [:]
     private var advisoryCache: [String: (data: Data, fetchedAt: Date)] = [:]
-    private var radarCache: [RadarScope: (echo: RadarEcho, fetchedAt: Date)] = [:]
+    private var imageryCache: [WeatherImageryOption: (imagery: WeatherImagery, fetchedAt: Date)] = [:]
     private let onEvent: (@Sendable (RequestEvent) -> Void)?
 
     init(onEvent: (@Sendable (RequestEvent) -> Void)? = nil) {
@@ -77,27 +77,27 @@ actor CWAClient {
         return Self.mergeAdvisories([general, coldSurge, heat])
     }
 
-    func radarEcho(key: String, scope: RadarScope, bypassCache: Bool = false) async throws -> RadarEcho {
+    func weatherImagery(key: String, option: WeatherImageryOption, bypassCache: Bool = false) async throws -> WeatherImagery {
         let now = Date.now
-        let lifetime: TimeInterval = 600
-        if let cached = radarCache[scope], !bypassCache,
+        let lifetime = option.cacheLifetime
+        if let cached = imageryCache[option], !bypassCache,
            (0..<lifetime).contains(now.timeIntervalSince(cached.fetchedAt)) {
             onEvent?(RequestEvent(
                 timestamp: .now,
                 category: .radarEcho,
-                datasetCode: scope.rawValue,
+                datasetCode: option.rawValue,
                 outcome: .cacheHit,
                 durationMs: 0,
                 bytes: nil
             ))
-            return cached.echo
+            return cached.imagery
         }
 
         let started = Date.now
         var components = URLComponents()
         components.scheme = "https"
         components.host = "opendata.cwa.gov.tw"
-        components.path = "/fileapi/v1/opendataapi/\(scope.rawValue)"
+        components.path = "/fileapi/v1/opendataapi/\(option.rawValue)"
         components.queryItems = [
             URLQueryItem(name: "Authorization", value: key),
             URLQueryItem(name: "format", value: "JSON")
@@ -134,32 +134,32 @@ actor CWAClient {
                 throw WeatherError.http(httpMeta.statusCode)
             }
 
-            let metadata = try RadarEchoParser.parseMetadata(from: metaData, scope: scope)
+            let metadata = try RadarEchoParser.parseMetadata(from: metaData, option: option)
             var imageRequest = URLRequest(url: metadata.imageURL)
-            imageRequest.setValue("image/png", forHTTPHeaderField: "Accept")
+            imageRequest.setValue("image/*", forHTTPHeaderField: "Accept")
             let (imageData, imageResponse) = try await session.data(for: imageRequest)
             guard let httpImage = imageResponse as? HTTPURLResponse else { throw WeatherError.invalidResponse }
             guard httpImage.statusCode == 200, !imageData.isEmpty else {
                 throw WeatherError.http(httpImage.statusCode)
             }
 
-            let echo = RadarEcho(
-                scope: scope,
+            let imagery = WeatherImagery(
+                option: option,
                 date: metadata.date,
                 imageData: imageData,
                 bounds: metadata.bounds
             )
-            radarCache[scope] = (echo, .now)
+            imageryCache[option] = (imagery, .now)
             let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
             onEvent?(RequestEvent(
                 timestamp: .now,
                 category: .radarEcho,
-                datasetCode: scope.rawValue,
+                datasetCode: option.rawValue,
                 outcome: .success(statusCode: 200),
                 durationMs: elapsedMs,
                 bytes: metaData.count + imageData.count
             ))
-            return echo
+            return imagery
         } catch let failure as WeatherError {
             let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
             let outcome: RequestEvent.Outcome = switch failure {
@@ -173,7 +173,7 @@ actor CWAClient {
             onEvent?(RequestEvent(
                 timestamp: .now,
                 category: .radarEcho,
-                datasetCode: scope.rawValue,
+                datasetCode: option.rawValue,
                 outcome: outcome,
                 durationMs: elapsedMs,
                 bytes: nil
@@ -185,7 +185,7 @@ actor CWAClient {
             onEvent?(RequestEvent(
                 timestamp: .now,
                 category: .radarEcho,
-                datasetCode: scope.rawValue,
+                datasetCode: option.rawValue,
                 outcome: isTimeout ? .timeout : .offline,
                 durationMs: elapsedMs,
                 bytes: nil
@@ -196,7 +196,7 @@ actor CWAClient {
             onEvent?(RequestEvent(
                 timestamp: .now,
                 category: .radarEcho,
-                datasetCode: scope.rawValue,
+                datasetCode: option.rawValue,
                 outcome: .failed,
                 durationMs: elapsedMs,
                 bytes: nil

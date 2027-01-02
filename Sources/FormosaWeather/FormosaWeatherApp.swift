@@ -418,6 +418,7 @@ private struct WeatherPanel: View {
     @State private var hoveredLampAdvisory: WeatherAdvisory?
     @State private var isHoveringPinButton = false
     @State private var isHoveringStation = false
+    @State private var hoveredToolbarTooltip: String?
     @State private var showsPinLimitNotice = false
     @State private var pinLimitNoticeTask: Task<Void, Never>?
     @Environment(\.colorScheme) private var colorScheme
@@ -544,8 +545,10 @@ private struct WeatherPanel: View {
                             .foregroundStyle(model.isRadarPanelOpen ? Color.accentColor : Color.primary)
                     }
                     .buttonStyle(.borderless)
-                    .help(model.isRadarPanelOpen ? "關閉雷達回波圖" : "雷達回波圖")
-                    .accessibilityLabel("雷達回波圖")
+                    .hoverHighlight { hovering in
+                        setToolbarTooltip(hovering ? "氣象影像" : nil, matching: "氣象影像")
+                    }
+                    .accessibilityLabel("氣象影像")
                 }
                 Button {
                     model.refresh(manual: true)
@@ -554,7 +557,9 @@ private struct WeatherPanel: View {
                 }
                 .buttonStyle(.borderless)
                 .disabled(!model.canRefresh)
-                .help("重新整理")
+                .hoverHighlight { hovering in
+                    setToolbarTooltip(hovering ? "重新整理" : nil, matching: "重新整理")
+                }
                 .accessibilityLabel("重新整理")
 
                 Button(action: openSettings) {
@@ -562,10 +567,24 @@ private struct WeatherPanel: View {
                 }
                 .buttonStyle(.borderless)
                 .keyboardShortcut(",", modifiers: .command)
-                .help("設定…")
+                .hoverHighlight { hovering in
+                    setToolbarTooltip(hovering ? "設定…" : nil, matching: "設定…")
+                }
                 .accessibilityLabel("設定")
             }
             .zIndex(30)
+            .overlay(alignment: .topTrailing) {
+                if let hoveredToolbarTooltip, !showsPinLimitNotice {
+                    GeometryReader { proxy in
+                        ObservationTooltipBubble(text: hoveredToolbarTooltip)
+                            .fixedSize()
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .offset(y: proxy.size.height + 6)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
+                }
+            }
             .overlay(alignment: .topLeading) {
                 if showsPinLimitNotice {
                     GeometryReader { proxy in
@@ -1209,6 +1228,16 @@ private struct WeatherPanel: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("今日測站實測極值")
         .accessibilityValue(dailyExtremeHelp(observation))
+    }
+
+    private func setToolbarTooltip(_ text: String?, matching key: String) {
+        withAnimation(.easeOut(duration: 0.12)) {
+            if let text {
+                hoveredToolbarTooltip = text
+            } else if hoveredToolbarTooltip == key {
+                hoveredToolbarTooltip = nil
+            }
+        }
     }
 
     private func setObservationTooltip(_ tooltip: ObservationTooltip?, id: String) {

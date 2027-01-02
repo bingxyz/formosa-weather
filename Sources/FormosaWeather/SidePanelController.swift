@@ -77,7 +77,7 @@ final class SidePanelController {
         pendingStation = nil
         isRadarPinned = true
         onRadarOpenChanged?(true)
-        model.loadRadar()
+        model.loadImagery()
 
         let content = AnyView(
             RadarPanelView(model: model, onClose: { [weak self] in

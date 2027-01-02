@@ -19,9 +19,9 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var forecastError: WeatherError?
     @Published private(set) var weeklyForecast: WeeklyForecast?
     @Published private(set) var weeklyForecastError: WeatherError?
-    @Published var radarScope: RadarScope = .local
+    @Published var imageryOption: WeatherImageryOption = .radarLocal
     @Published var isRadarPanelOpen = false
-    @Published private(set) var radarEcho: RadarEcho?
+    @Published private(set) var weatherImagery: WeatherImagery?
     @Published private(set) var isLoadingRadar = false
     @Published private(set) var radarError: WeatherError?
     @Published private(set) var error: WeatherError?
@@ -198,11 +198,11 @@ final class WeatherModel: ObservableObject {
         }
     }
 
-    func loadRadar(scope: RadarScope? = nil, forceRefresh: Bool = false) {
-        if let scope {
-            radarScope = scope
+    func loadImagery(option: WeatherImageryOption? = nil, forceRefresh: Bool = false) {
+        if let option {
+            imageryOption = option
         }
-        let targetScope = radarScope
+        let targetOption = imageryOption
         guard let apiKey else {
             radarError = .missingKey
             return
@@ -213,20 +213,24 @@ final class WeatherModel: ObservableObject {
         radarTask = Task { [weak self] in
             guard let self else { return }
             defer {
-                if self.radarScope == targetScope {
+                if self.imageryOption == targetOption {
                     self.isLoadingRadar = false
                 }
             }
             do {
-                let echo = try await self.client.radarEcho(key: apiKey, scope: targetScope, bypassCache: forceRefresh)
-                guard !Task.isCancelled, self.radarScope == targetScope else { return }
-                self.radarEcho = echo
+                let imagery = try await self.client.weatherImagery(
+                    key: apiKey,
+                    option: targetOption,
+                    bypassCache: forceRefresh
+                )
+                guard !Task.isCancelled, self.imageryOption == targetOption else { return }
+                self.weatherImagery = imagery
                 self.radarError = nil
             } catch let failure as WeatherError {
-                guard !Task.isCancelled, self.radarScope == targetScope else { return }
+                guard !Task.isCancelled, self.imageryOption == targetOption else { return }
                 self.radarError = failure
             } catch {
-                guard !Task.isCancelled, self.radarScope == targetScope else { return }
+                guard !Task.isCancelled, self.imageryOption == targetOption else { return }
                 self.radarError = .invalidResponse
             }
         }
@@ -287,7 +291,7 @@ final class WeatherModel: ObservableObject {
         weeklyForecastCache.removeAll()
         setDisplayedWeek(nil)
         radarTask?.cancel()
-        radarEcho = nil
+        weatherImagery = nil
         radarError = nil
         isLoadingRadar = false
         client = makeClient()

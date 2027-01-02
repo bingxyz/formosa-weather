@@ -6,11 +6,16 @@ struct RadarPanelView: View {
     let onClose: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
+    private var currentKind: WeatherImageryKind {
+        model.imageryOption.kind
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             headerRow
-            scopePicker
-            radarCanvas
+            kindTabs
+            subOptionRow
+            imageryCanvas
             footerRow
         }
         .padding(12)
@@ -20,7 +25,7 @@ struct RadarPanelView: View {
     private var headerRow: some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("雷達回波圖")
+                Text("氣象影像")
                     .font(.headline)
                 Text(subtitleText)
                     .font(.caption)
@@ -31,17 +36,17 @@ struct RadarPanelView: View {
             if model.isLoadingRadar {
                 ProgressView()
                     .controlSize(.small)
-                    .accessibilityLabel("正在載入雷達回波圖")
+                    .accessibilityLabel("正在載入氣象影像")
             }
             Button {
-                model.loadRadar(forceRefresh: true)
+                model.loadImagery(forceRefresh: true)
             } label: {
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(.borderless)
             .disabled(model.isLoadingRadar || !model.hasKey)
-            .help("重新整理雷達回波圖")
-            .accessibilityLabel("重新整理雷達回波圖")
+            .help("重新整理氣象影像")
+            .accessibilityLabel("重新整理氣象影像")
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -49,21 +54,21 @@ struct RadarPanelView: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .help("關閉雷達回波圖")
-            .accessibilityLabel("關閉雷達回波圖")
+            .help("關閉氣象影像")
+            .accessibilityLabel("關閉氣象影像")
         }
     }
 
-    private var scopePicker: some View {
+    private var kindTabs: some View {
         HStack(spacing: 2) {
-            ForEach(RadarScope.allCases) { scope in
-                let isSelected = model.radarScope == scope
+            ForEach(WeatherImageryKind.allCases) { kind in
+                let isSelected = currentKind == kind
                 Button {
-                    if model.radarScope != scope {
-                        model.loadRadar(scope: scope)
+                    if currentKind != kind {
+                        model.loadImagery(option: kind.defaultOption)
                     }
                 } label: {
-                    Text(scope.title)
+                    Text(kind.title)
                         .font(.caption.weight(isSelected ? .semibold : .regular))
                         .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.8)))
                         .frame(maxWidth: .infinity)
@@ -86,15 +91,41 @@ struct RadarPanelView: View {
         )
     }
 
-    private var radarCanvas: some View {
-        let activeEcho = model.radarEcho?.scope == model.radarScope ? model.radarEcho : nil
+    private var subOptionRow: some View {
+        HStack(spacing: 8) {
+            ForEach(currentKind.options) { option in
+                let isSelected = model.imageryOption == option
+                Button {
+                    if model.imageryOption != option {
+                        model.loadImagery(option: option)
+                    }
+                } label: {
+                    Text(option.title)
+                        .font(.caption.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isSelected ? Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09) : .clear)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer()
+        }
+    }
+
+    private var imageryCanvas: some View {
+        let activeImagery = model.weatherImagery?.option == model.imageryOption ? model.weatherImagery : nil
         let targetPoint = model.selection.location ?? model.region.referencePoint
 
         return ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(.thinMaterial)
 
-            if let echo = activeEcho, let image = radarImage(from: echo.imageData) {
+            if let imagery = activeImagery, let image = displayImage(from: imagery.imageData) {
                 GeometryReader { proxy in
                     ZStack(alignment: .topLeading) {
                         Image(nsImage: image)
@@ -103,7 +134,8 @@ struct RadarPanelView: View {
                             .aspectRatio(contentMode: .fit)
                             .frame(width: proxy.size.width, height: proxy.size.height)
 
-                        if let normalized = echo.bounds.normalizedPoint(for: targetPoint) {
+                        if imagery.option.supportsLocationMarker,
+                           let normalized = imagery.bounds?.normalizedPoint(for: targetPoint) {
                             locationMarker
                                 .position(
                                     x: normalized.x * proxy.size.width,
@@ -115,7 +147,7 @@ struct RadarPanelView: View {
             } else if model.isLoadingRadar {
                 VStack(spacing: 8) {
                     ProgressView()
-                    Text("正在載入雷達回波圖…")
+                    Text("正在載入\(currentKind.title)…")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -131,13 +163,13 @@ struct RadarPanelView: View {
                         .padding(.horizontal, 16)
                     if model.hasKey {
                         Button("重試") {
-                            model.loadRadar(forceRefresh: true)
+                            model.loadImagery(forceRefresh: true)
                         }
                         .controlSize(.small)
                     }
                 }
             } else {
-                Text("尚無雷達回波資料")
+                Text("尚無\(currentKind.title)資料")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -170,10 +202,12 @@ struct RadarPanelView: View {
         HStack {
             Text("資料來源：中央氣象署")
             Spacer()
-            HStack(spacing: 4) {
-                Image(systemName: "mappin.and.ellipse")
-                    .foregroundStyle(Color.accentColor)
-                Text(model.region.name)
+            if model.imageryOption.supportsLocationMarker {
+                HStack(spacing: 4) {
+                    Image(systemName: "mappin.and.ellipse")
+                        .foregroundStyle(Color.accentColor)
+                    Text(model.region.name)
+                }
             }
         }
         .font(.caption2)
@@ -181,15 +215,19 @@ struct RadarPanelView: View {
     }
 
     private var subtitleText: String {
-        if let echo = model.radarEcho, echo.scope == model.radarScope {
-            return "\(clockText(echo.date)) 觀測"
+        if let imagery = model.weatherImagery, imagery.option == model.imageryOption {
+            return "\(clockText(imagery.date)) 觀測"
         }
-        return "每 10 分鐘更新"
+        return currentKind == .rainfall ? "每 30 分鐘更新" : "每 10 分鐘更新"
     }
 
-    private func radarImage(from data: Data) -> NSImage? {
+    private func displayImage(from data: Data) -> NSImage? {
         guard let image = NSImage(data: data) else { return nil }
-        image.size = NSSize(width: 336, height: 336)
+        let original = image.size
+        if original.width > 0, original.height > 0 {
+            let scale = min(336 / original.width, 336 / original.height)
+            image.size = NSSize(width: original.width * scale, height: original.height * scale)
+        }
         return image
     }
 

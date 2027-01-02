@@ -18,7 +18,7 @@ struct RequestEvent: Sendable, Equatable {
             case .shortForecast: "短期預報"
             case .weeklyForecast: "七日預報"
             case .weatherAdvisory: "天氣特報"
-            case .radarEcho: "雷達回波圖"
+            case .radarEcho: "氣象影像"
             }
         }
 
@@ -29,7 +29,7 @@ struct RequestEvent: Sendable, Equatable {
             case .shortForecast: "鄉鎮市區預報"
             case .weeklyForecast: "鄉鎮市區預報"
             case .weatherAdvisory: "W-C0033-002/004/005"
-            case .radarEcho: "O-A0058-003/001"
+            case .radarEcho: "雷達 / 雨量 / 衛星"
             }
         }
 

@@ -28,17 +28,69 @@ struct RadarEchoTests {
         }
         """
 
-        let metadata = try RadarEchoParser.parseMetadata(from: Data(json.utf8), scope: .local)
-        #expect(metadata.scope == .local)
+        let metadata = try RadarEchoParser.parseMetadata(from: Data(json.utf8), option: .radarLocal)
+        #expect(metadata.option == .radarLocal)
         #expect(metadata.imageURL.absoluteString == "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/Observation/O-A0058-003.png")
-        #expect(metadata.bounds == RadarBounds(minLatitude: 20.5, maxLatitude: 26.5, minLongitude: 118.0, maxLongitude: 124.0))
+        let bounds = try #require(metadata.bounds)
+        #expect(bounds == RadarBounds(minLatitude: 20.5, maxLatitude: 26.5, minLongitude: 118.0, maxLongitude: 124.0))
 
-        let daan = try #require(metadata.bounds.normalizedPoint(for: WeatherRegion.daan.referencePoint))
+        let daan = try #require(bounds.normalizedPoint(for: WeatherRegion.daan.referencePoint))
         #expect(abs(daan.x - (121.526401 - 118.0) / 6.0) < 0.0001)
         #expect(abs(daan.y - (26.5 - 25.028247) / 6.0) < 0.0001)
 
         // Out-of-bounds point (Tokyo) must return nil.
-        #expect(metadata.bounds.normalizedPoint(for: GeoPoint(latitude: 35.68, longitude: 139.77)) == nil)
+        #expect(bounds.normalizedPoint(for: GeoPoint(latitude: 35.68, longitude: 139.77)) == nil)
+    }
+
+    @Test func parsesRainfallAndSatelliteMetadataSchemas() throws {
+        let rainfallJSON = """
+        {
+          "cwaopendata": {
+            "dataid": "O-A0040-002",
+            "dataset": {
+              "GeoInfo": {
+                "LongitudeRange": "119.188-123.588",
+                "LatitudeRange": "21.523-25.938"
+              },
+              "ObsTime": {
+                "DateTime": "2027-01-02T17:30:00+08:00"
+              },
+              "Resource": {
+                "ProductURL": "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/Observation/O-A0040-002.jpg"
+              }
+            }
+          }
+        }
+        """
+        let rainfall = try RadarEchoParser.parseMetadata(from: Data(rainfallJSON.utf8), option: .rainfallFine)
+        #expect(rainfall.option == .rainfallFine)
+        #expect(rainfall.imageURL.absoluteString.hasSuffix("O-A0040-002.jpg"))
+        #expect(!rainfall.option.supportsLocationMarker)
+
+        let satelliteJSON = """
+        {
+          "cwaopendata": {
+            "dataid": "O-B0028-003",
+            "dataset": {
+              "GeoInfo": {
+                "LongitudeRange": "115.9768-126.0230",
+                "LatitudeRange": "-10.0-28.299"
+              },
+              "ObsTime": {
+                "Datetime": "2027-01-02T17:40:00+08:00"
+              },
+              "Resource": {
+                "ProductURL": "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/Observation/O-B0028-003.jpg"
+              }
+            }
+          }
+        }
+        """
+        let satellite = try RadarEchoParser.parseMetadata(from: Data(satelliteJSON.utf8), option: .satelliteTaiwan)
+        #expect(satellite.option == .satelliteTaiwan)
+        #expect(satellite.imageURL.absoluteString.hasSuffix("O-B0028-003.jpg"))
+        #expect(satellite.bounds?.minLatitude == -10.0)
+        #expect(satellite.bounds?.maxLatitude == 28.299)
     }
 
     @Test func rejectsUntrustedOrNonHTTPSProductURL() {
@@ -55,7 +107,7 @@ struct RadarEchoTests {
         }
         """
         #expect(throws: WeatherError.invalidResponse) {
-            try RadarEchoParser.parseMetadata(from: Data(untrusted.utf8), scope: .local)
+            try RadarEchoParser.parseMetadata(from: Data(untrusted.utf8), option: .radarLocal)
         }
     }
 }
