@@ -134,6 +134,39 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         refreshItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
         menu.addItem(refreshItem)
 
+        if !model.pinnedRegions.isEmpty {
+            let switchItem = NSMenuItem(title: "切換地區", action: nil, keyEquivalent: "")
+            switchItem.image = NSImage(systemSymbolName: "mappin.and.ellipse", accessibilityDescription: nil)
+            let submenu = NSMenu()
+
+            let currentLocationItem = NSMenuItem(
+                title: "使用目前位置",
+                action: #selector(selectCurrentLocationFromMenu),
+                keyEquivalent: ""
+            )
+            currentLocationItem.target = self
+            currentLocationItem.image = NSImage(systemSymbolName: "location.fill", accessibilityDescription: nil)
+            currentLocationItem.state = model.restoresCurrentLocation ? .on : .off
+            submenu.addItem(currentLocationItem)
+
+            submenu.addItem(.separator())
+
+            for region in model.pinnedRegions {
+                let item = NSMenuItem(
+                    title: region.name,
+                    action: #selector(selectPinnedRegionFromMenu(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = region.id
+                item.state = (!model.restoresCurrentLocation && model.region == region) ? .on : .off
+                submenu.addItem(item)
+            }
+
+            switchItem.submenu = submenu
+            menu.addItem(switchItem)
+        }
+
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(title: "設定…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
@@ -189,6 +222,17 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     @objc private func refreshWeather() {
         model.refresh(manual: true)
+    }
+
+    @objc private func selectCurrentLocationFromMenu() {
+        model.locateAndSelectCurrentLocation()
+    }
+
+    @objc private func selectPinnedRegionFromMenu(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let region = RegionCatalog.region(id: id)
+        else { return }
+        model.selectRegion(region)
     }
 
     @objc private func openSettingsFromMenu() {
@@ -337,12 +381,19 @@ private struct WeatherPanel: View {
     @State private var showingAdvisories = false
     @State private var isHoveringAdvisoryHeader = false
     @State private var hoveredLampAdvisory: WeatherAdvisory?
+    @State private var isHoveringPinButton = false
+    @State private var showsPinLimitNotice = false
+    @State private var pinLimitNoticeTask: Task<Void, Never>?
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if choosingRegion {
-                RegionPicker(region: model.region, locationRequest: model.locationRequest) { region, point in
+                RegionPicker(
+                    region: model.region,
+                    pinnedRegions: model.pinnedRegions,
+                    locationRequest: model.locationRequest
+                ) { region, point in
                     model.selectCurrentLocation(region, point: point)
                     selectedForecastDate = nil
                     choosingRegion = false
@@ -350,6 +401,8 @@ private struct WeatherPanel: View {
                     model.selectRegion(region)
                     selectedForecastDate = nil
                     choosingRegion = false
+                } onRemovePin: { region in
+                    model.removePinned(region)
                 } onCancel: {
                     choosingRegion = false
                 }
@@ -367,6 +420,9 @@ private struct WeatherPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Button {
+                    isHoveringPinButton = false
+                    showsPinLimitNotice = false
+                    pinLimitNoticeTask?.cancel()
                     choosingRegion = true
                 } label: {
                     HStack(spacing: 4) {
@@ -385,6 +441,60 @@ private struct WeatherPanel: View {
                 .help("切換地區")
                 .accessibilityLabel("切換地區：\(model.region.name)")
                 .accessibilityValue(locationSource)
+
+                let isPinned = model.isPinned(model.region)
+                let isPinFull = !isPinned && !model.canPinMore
+                Button {
+                    if isPinFull {
+                        showsPinLimitNotice = true
+                        pinLimitNoticeTask?.cancel()
+                        pinLimitNoticeTask = Task {
+                            try? await Task.sleep(for: .seconds(2.2))
+                            guard !Task.isCancelled else { return }
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                showsPinLimitNotice = false
+                            }
+                        }
+                    } else {
+                        showsPinLimitNotice = false
+                        pinLimitNoticeTask?.cancel()
+                        model.togglePinned(model.region)
+                    }
+                } label: {
+                    Image(systemName: isPinned ? "star.fill" : "star")
+                        .font(.caption)
+                        .foregroundStyle(
+                            isPinned
+                                ? (colorScheme == .dark
+                                    ? Color(red: 0.98, green: 0.78, blue: 0.24)
+                                    : Color(red: 0.86, green: 0.60, blue: 0.05))
+                                : Color.secondary
+                        )
+                        .opacity(isPinFull ? 0.45 : 1)
+                }
+                .buttonStyle(.borderless)
+                .hoverHighlight { hovering in
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        isHoveringPinButton = hovering
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if isHoveringPinButton && !showsPinLimitNotice {
+                        GeometryReader { proxy in
+                            ObservationTooltipBubble(
+                                text: isPinned
+                                    ? "移除常用地點"
+                                    : (model.canPinMore ? "加入常用地點" : "已達常用地點上限（\(PinnedRegions.maximumCount) 個）")
+                            )
+                            .fixedSize()
+                            .offset(y: proxy.size.height + 6)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                        }
+                    }
+                }
+                .accessibilityLabel(isPinned ? "移除常用地點 \(model.region.name)" : "將 \(model.region.name) 加入常用地點")
+
                 Spacer()
                 if model.isBusy {
                     ProgressView()
@@ -408,6 +518,41 @@ private struct WeatherPanel: View {
                 .keyboardShortcut(",", modifiers: .command)
                 .help("設定…")
                 .accessibilityLabel("設定")
+            }
+            .zIndex(30)
+            .overlay(alignment: .topLeading) {
+                if showsPinLimitNotice {
+                    GeometryReader { proxy in
+                        HStack(spacing: 5) {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            Text("已達上限（最多 \(PinnedRegions.maximumCount) 個），請先移除其他地點")
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(colorScheme == .dark ? Color(white: 0.16) : Color(white: 0.99))
+                                .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.18), radius: 6, y: 2)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color.orange.opacity(colorScheme == .dark ? 0.45 : 0.35), lineWidth: 0.75)
+                        )
+                        .fixedSize()
+                        .offset(y: proxy.size.height + 6)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                    }
+                }
+            }
+            .onChange(of: model.region) { _ in
+                showsPinLimitNotice = false
+                pinLimitNoticeTask?.cancel()
             }
 
             if !model.advisories.isEmpty {

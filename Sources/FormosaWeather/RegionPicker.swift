@@ -2,25 +2,33 @@ import SwiftUI
 
 struct RegionPicker: View {
     @ObservedObject var locationRequest: CurrentLocationRequest
+    let pinnedRegions: [WeatherRegion]
     let onLocate: (WeatherRegion, GeoPoint) -> Void
     let onSelect: (WeatherRegion) -> Void
+    let onRemovePin: (WeatherRegion) -> Void
     let onCancel: () -> Void
     private let currentRegionID: String
     @State private var countyID: String
     @State private var districtID: String
     @State private var isHoveringLocation = false
     @State private var isHoveringSubmit = false
+    @State private var hoveredPinnedID: String?
+    @Environment(\.colorScheme) private var colorScheme
 
     init(
         region: WeatherRegion,
+        pinnedRegions: [WeatherRegion],
         locationRequest: CurrentLocationRequest,
         onLocate: @escaping (WeatherRegion, GeoPoint) -> Void,
         onSelect: @escaping (WeatherRegion) -> Void,
+        onRemovePin: @escaping (WeatherRegion) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.locationRequest = locationRequest
+        self.pinnedRegions = pinnedRegions
         self.onLocate = onLocate
         self.onSelect = onSelect
+        self.onRemovePin = onRemovePin
         self.onCancel = onCancel
         self.currentRegionID = region.id
         _countyID = State(initialValue: region.dataset)
@@ -100,6 +108,26 @@ struct RegionPicker: View {
                 }
             }
 
+            if !pinnedRegions.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("常用地點")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(pinnedRegions.count)/\(PinnedRegions.maximumCount)")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    VStack(spacing: 4) {
+                        ForEach(pinnedRegions) { pinned in
+                            pinnedRegionRow(pinned)
+                        }
+                    }
+                }
+            }
+
             Divider()
 
             if counties.isEmpty {
@@ -164,5 +192,67 @@ struct RegionPicker: View {
                 .foregroundStyle(.secondary)
         }
         .pickerStyle(.menu)
+    }
+
+    private func pinnedRegionRow(_ pinned: WeatherRegion) -> some View {
+        let isSelected = pinned.id == currentRegionID
+        let isHovered = hoveredPinnedID == pinned.id
+        let starColor = colorScheme == .dark
+            ? Color(red: 0.98, green: 0.78, blue: 0.24)
+            : Color(red: 0.86, green: 0.60, blue: 0.05)
+
+        return HStack(spacing: 6) {
+            Button {
+                locationRequest.cancel()
+                onSelect(pinned)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "star.fill")
+                        .font(.caption2)
+                        .foregroundStyle(starColor)
+                    Text(pinned.name)
+                        .fontWeight(isSelected ? .semibold : .regular)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tint)
+                    }
+                }
+                .padding(.vertical, 7)
+                .padding(.leading, 10)
+                .padding(.trailing, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                onRemovePin(pinned)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .padding(6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("移除常用地點")
+            .accessibilityLabel("移除常用地點 \(pinned.name)")
+            .padding(.trailing, 4)
+        }
+        .background(
+            isSelected
+                ? Color.accentColor.opacity(isHovered ? 0.16 : 0.11)
+                : Color.primary.opacity(isHovered ? 0.10 : 0.05),
+            in: RoundedRectangle(cornerRadius: 10)
+        )
+        .onHover { hovering in
+            if hovering {
+                hoveredPinnedID = pinned.id
+            } else if hoveredPinnedID == pinned.id {
+                hoveredPinnedID = nil
+            }
+        }
     }
 }

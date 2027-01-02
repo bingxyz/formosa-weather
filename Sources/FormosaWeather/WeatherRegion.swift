@@ -31,6 +31,30 @@ struct WeatherLocationPreference: Equatable {
     }
 }
 
+enum PinnedRegions {
+    static let maximumCount = 6
+    private static let key = "pinnedDistricts"
+
+    static func load(from defaults: UserDefaults) -> [WeatherRegion] {
+        guard let ids = defaults.stringArray(forKey: key) else { return [] }
+        return normalized(ids.compactMap(RegionCatalog.region(id:)))
+    }
+
+    static func save(_ regions: [WeatherRegion], to defaults: UserDefaults) {
+        defaults.set(normalized(regions).map(\.id), forKey: key)
+    }
+
+    private static func normalized(_ regions: [WeatherRegion]) -> [WeatherRegion] {
+        var seen: Set<String> = []
+        var result: [WeatherRegion] = []
+        for region in regions where seen.insert(region.id).inserted {
+            result.append(region)
+            if result.count == maximumCount { break }
+        }
+        return result
+    }
+}
+
 struct WeatherRegion: Equatable, Identifiable, Sendable {
     let id: String
     let county: String

@@ -8,6 +8,7 @@ import OSLog
 final class WeatherModel: ObservableObject {
     @Published private(set) var selection: WeatherSelection
     @Published private(set) var restoresCurrentLocation: Bool
+    @Published private(set) var pinnedRegions: [WeatherRegion]
     var region: WeatherRegion { selection.region }
     var usesCurrentLocation: Bool { selection.location != nil }
     let locationRequest = CurrentLocationRequest()
@@ -74,6 +75,7 @@ final class WeatherModel: ObservableObject {
         let preference = WeatherLocationPreference.load(from: .standard)
         selection = WeatherSelection(region: preference.region)
         restoresCurrentLocation = preference.restoresCurrentLocation
+        pinnedRegions = PinnedRegions.load(from: .standard)
     }
 
     private func makeClient() -> CWAClient {
@@ -141,6 +143,37 @@ final class WeatherModel: ObservableObject {
         restoresCurrentLocation = true
         WeatherLocationPreference(region: region, restoresCurrentLocation: true).save(to: .standard)
         select(WeatherSelection(region: region, location: point))
+    }
+
+    func locateAndSelectCurrentLocation() {
+        locationRequest.request { [weak self] region, point in
+            self?.selectCurrentLocation(region, point: point)
+        }
+    }
+
+    func isPinned(_ region: WeatherRegion) -> Bool {
+        pinnedRegions.contains(region)
+    }
+
+    var canPinMore: Bool {
+        pinnedRegions.count < PinnedRegions.maximumCount
+    }
+
+    func togglePinned(_ region: WeatherRegion) {
+        if let index = pinnedRegions.firstIndex(of: region) {
+            pinnedRegions.remove(at: index)
+        } else if canPinMore {
+            pinnedRegions.append(region)
+        } else {
+            return
+        }
+        PinnedRegions.save(pinnedRegions, to: .standard)
+    }
+
+    func removePinned(_ region: WeatherRegion) {
+        guard pinnedRegions.contains(region) else { return }
+        pinnedRegions.removeAll { $0 == region }
+        PinnedRegions.save(pinnedRegions, to: .standard)
     }
 
     private func select(_ next: WeatherSelection) {
