@@ -1,13 +1,194 @@
 import AppKit
+import ImageIO
 import SwiftUI
 
+struct ImageryViewport: Equatable, Sendable {
+    static let minScale: CGFloat = 1.0
+    static let maxScale: CGFloat = 5.0
+    static let step: CGFloat = 0.5
+    static let doubleTapScale: CGFloat = 2.5
+    static let identity = ImageryViewport(scale: 1.0, offset: .zero)
+
+    var scale: CGFloat
+    var offset: CGSize
+
+    var isZoomed: Bool {
+        scale > Self.minScale + 0.01
+    }
+
+    var canZoomIn: Bool {
+        scale < Self.maxScale - 0.01
+    }
+
+    var canZoomOut: Bool {
+        isZoomed
+    }
+
+    func zoomed(to targetScale: CGFloat, anchor: CGPoint? = nil, canvasSize: CGSize) -> ImageryViewport {
+        let clampedScale = min(max(targetScale, Self.minScale), Self.maxScale)
+        guard clampedScale > Self.minScale + 0.001 else {
+            return .identity
+        }
+        let ratio = clampedScale / max(scale, Self.minScale)
+        let center = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+        let focus = anchor ?? center
+        let nextOffset = CGSize(
+            width: (focus.x - center.x) - (focus.x - center.x - offset.width) * ratio,
+            height: (focus.y - center.y) - (focus.y - center.y - offset.height) * ratio
+        )
+        return ImageryViewport(
+            scale: clampedScale,
+            offset: Self.clampedOffset(nextOffset, scale: clampedScale, canvasSize: canvasSize)
+        )
+    }
+
+    func zoomedIn(canvasSize: CGSize) -> ImageryViewport {
+        let stepped = (floor(scale / Self.step + 0.001) + 1) * Self.step
+        return zoomed(to: stepped, canvasSize: canvasSize)
+    }
+
+    func zoomedOut(canvasSize: CGSize) -> ImageryViewport {
+        let stepped = (ceil(scale / Self.step - 0.001) - 1) * Self.step
+        return zoomed(to: stepped, canvasSize: canvasSize)
+    }
+
+    func panned(by translation: CGSize, canvasSize: CGSize) -> ImageryViewport {
+        guard isZoomed else { return .identity }
+        let proposed = CGSize(
+            width: offset.width + translation.width,
+            height: offset.height + translation.height
+        )
+        return ImageryViewport(
+            scale: scale,
+            offset: Self.clampedOffset(proposed, scale: scale, canvasSize: canvasSize)
+        )
+    }
+
+    func transformedPoint(_ point: CGPoint, in canvasSize: CGSize) -> CGPoint {
+        let centerX = canvasSize.width / 2
+        let centerY = canvasSize.height / 2
+        return CGPoint(
+            x: centerX + (point.x - centerX) * scale + offset.width,
+            y: centerY + (point.y - centerY) * scale + offset.height
+        )
+    }
+
+    static func clampedOffset(_ offset: CGSize, scale: CGFloat, canvasSize: CGSize) -> CGSize {
+        let maxX = max(0, (canvasSize.width * scale - canvasSize.width) / 2)
+        let maxY = max(0, (canvasSize.height * scale - canvasSize.height) / 2)
+        return CGSize(
+            width: min(max(offset.width, -maxX), maxX),
+            height: min(max(offset.height, -maxY), maxY)
+        )
+    }
+}
+
+private final class DecodedImageCache {
+    private var key: String?
+    private var image: CGImage?
+
+    func cgImage(for imagery: WeatherImagery) -> CGImage? {
+        let nextKey = "\(imagery.option.rawValue)-\(imagery.date.timeIntervalSince1970)-\(imagery.imageData.count)"
+        if key == nextKey, let image {
+            return image
+        }
+        guard let source = CGImageSourceCreateWithData(imagery.imageData as CFData, nil),
+              let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+        key = nextKey
+        image = decoded
+        return decoded
+    }
+}
+
+private struct ImageryMagnifyMonitor: NSViewRepresentable {
+    let onMagnify: (CGFloat, CGPoint) -> Void
+
+    func makeNSView(context: Context) -> MagnifyHostView {
+        let view = MagnifyHostView()
+        view.onMagnify = onMagnify
+        return view
+    }
+
+    func updateNSView(_ nsView: MagnifyHostView, context: Context) {
+        nsView.onMagnify = onMagnify
+    }
+
+    static func dismantleNSView(_ nsView: MagnifyHostView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class MagnifyHostView: NSView {
+        var onMagnify: ((CGFloat, CGPoint) -> Void)?
+        private var monitor: Any?
+
+        override var isFlipped: Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            nil
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                installMonitorIfNeeded()
+            } else {
+                removeMonitor()
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func installMonitorIfNeeded() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .magnify) { [weak self] event in
+                guard let self, let window = self.window, window.isVisible else {
+                    return event
+                }
+                let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+                let localPoint = self.convert(windowPoint, from: nil)
+                guard self.bounds.contains(localPoint) else {
+                    return event
+                }
+                if event.magnification != 0 {
+                    self.onMagnify?(event.magnification, localPoint)
+                }
+                return nil
+            }
+        }
+    }
+}
+
 struct RadarPanelView: View {
+    private static let canvasSize = CGSize(width: 336, height: 336)
+
     @ObservedObject var model: WeatherModel
     let onClose: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
+    @State private var viewport = ImageryViewport.identity
+    @State private var dragTranslation: CGSize = .zero
+    @State private var imageCache = DecodedImageCache()
+
     private var currentKind: WeatherImageryKind {
         model.imageryOption.kind
+    }
+
+    private var activeImagery: WeatherImagery? {
+        model.weatherImagery?.option == model.imageryOption ? model.weatherImagery : nil
+    }
+
+    private var effectiveViewport: ImageryViewport {
+        if dragTranslation != .zero {
+            return viewport.panned(by: dragTranslation, canvasSize: Self.canvasSize)
+        }
+        return viewport
     }
 
     var body: some View {
@@ -20,6 +201,10 @@ struct RadarPanelView: View {
         }
         .padding(12)
         .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: model.imageryOption) { _ in
+            viewport = .identity
+            dragTranslation = .zero
+        }
     }
 
     private var headerRow: some View {
@@ -114,35 +299,144 @@ struct RadarPanelView: View {
                 .buttonStyle(.plain)
             }
             Spacer()
+            if activeImagery != nil {
+                zoomControls
+            }
         }
     }
 
+    private var zoomControls: some View {
+        let current = effectiveViewport
+        let label = String(format: "%.1f×", current.scale)
+
+        return HStack(spacing: 2) {
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    viewport = viewport.zoomedOut(canvasSize: Self.canvasSize)
+                }
+            } label: {
+                Image(systemName: "minus")
+                    .font(.caption2.weight(.semibold))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!current.canZoomOut)
+            .foregroundStyle(current.canZoomOut ? .primary : .quaternary)
+            .help("縮小")
+            .accessibilityLabel("縮小影像")
+
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    viewport = .identity
+                }
+            } label: {
+                Text(label)
+                    .font(.caption2.weight(current.isZoomed ? .semibold : .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(current.isZoomed ? .primary : .secondary)
+                    .frame(minWidth: 32, minHeight: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!current.isZoomed)
+            .help(current.isZoomed ? "重設縮放" : "目前縮放倍率")
+            .accessibilityLabel("重設縮放")
+
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    viewport = viewport.zoomedIn(canvasSize: Self.canvasSize)
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.caption2.weight(.semibold))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!current.canZoomIn)
+            .foregroundStyle(current.canZoomIn ? .primary : .quaternary)
+            .help("放大")
+            .accessibilityLabel("放大影像")
+        }
+        .padding(.horizontal, 3)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+        )
+    }
+
     private var imageryCanvas: some View {
-        let activeImagery = model.weatherImagery?.option == model.imageryOption ? model.weatherImagery : nil
         let targetPoint = model.selection.location ?? model.region.referencePoint
+        let current = effectiveViewport
 
         return ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(.thinMaterial)
 
-            if let imagery = activeImagery, let image = displayImage(from: imagery.imageData) {
+            if let imagery = activeImagery, let cgImage = imageCache.cgImage(for: imagery) {
                 GeometryReader { proxy in
                     ZStack(alignment: .topLeading) {
-                        Image(nsImage: image)
+                        Image(decorative: cgImage, scale: 1.0)
                             .resizable()
                             .interpolation(.high)
                             .aspectRatio(contentMode: .fit)
                             .frame(width: proxy.size.width, height: proxy.size.height)
+                            .scaleEffect(current.scale)
+                            .offset(current.offset)
 
                         if imagery.option.supportsLocationMarker,
                            let normalized = imagery.bounds?.normalizedPoint(for: targetPoint) {
+                            let basePoint = CGPoint(
+                                x: normalized.x * proxy.size.width,
+                                y: normalized.y * proxy.size.height
+                            )
+                            let mapped = current.transformedPoint(basePoint, in: proxy.size)
                             locationMarker
-                                .position(
-                                    x: normalized.x * proxy.size.width,
-                                    y: normalized.y * proxy.size.height
-                                )
+                                .position(x: mapped.x, y: mapped.y)
+                                .allowsHitTesting(false)
                         }
                     }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        SpatialTapGesture(count: 2)
+                            .onEnded { value in
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    if viewport.isZoomed {
+                                        viewport = .identity
+                                    } else {
+                                        viewport = viewport.zoomed(
+                                            to: ImageryViewport.doubleTapScale,
+                                            anchor: value.location,
+                                            canvasSize: proxy.size
+                                        )
+                                    }
+                                }
+                            }
+                    )
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 2)
+                            .onChanged { value in
+                                guard viewport.isZoomed else { return }
+                                dragTranslation = value.translation
+                            }
+                            .onEnded { value in
+                                guard viewport.isZoomed else { return }
+                                viewport = viewport.panned(by: value.translation, canvasSize: proxy.size)
+                                dragTranslation = .zero
+                            }
+                    )
+                    .background(
+                        ImageryMagnifyMonitor { magnification, location in
+                            let factor = exp(magnification)
+                            viewport = viewport.zoomed(
+                                to: viewport.scale * factor,
+                                anchor: location,
+                                canvasSize: proxy.size
+                            )
+                        }
+                    )
                 }
             } else if model.isLoadingRadar {
                 VStack(spacing: 8) {
@@ -174,7 +468,7 @@ struct RadarPanelView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: 336, height: 336)
+        .frame(width: Self.canvasSize.width, height: Self.canvasSize.height)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -219,16 +513,6 @@ struct RadarPanelView: View {
             return "\(clockText(imagery.date)) 觀測"
         }
         return currentKind == .rainfall ? "每 30 分鐘更新" : "每 10 分鐘更新"
-    }
-
-    private func displayImage(from data: Data) -> NSImage? {
-        guard let image = NSImage(data: data) else { return nil }
-        let original = image.size
-        if original.width > 0, original.height > 0 {
-            let scale = min(336 / original.width, 336 / original.height)
-            image.size = NSSize(width: original.width * scale, height: original.height * scale)
-        }
-        return image
     }
 
     private func clockText(_ date: Date) -> String {

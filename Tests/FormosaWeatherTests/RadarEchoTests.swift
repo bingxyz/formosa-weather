@@ -110,4 +110,31 @@ struct RadarEchoTests {
             try RadarEchoParser.parseMetadata(from: Data(untrusted.utf8), option: .radarLocal)
         }
     }
+
+    @Test func imageryViewportZoomsClampsAndTransformsMarkerCoordinates() {
+        let size = CGSize(width: 336, height: 336)
+
+        // Stepping in and out stays within [1.0, 4.0] and resets offset at 1.0x.
+        let zoomed = ImageryViewport.identity.zoomedIn(canvasSize: size)
+        #expect(zoomed.scale == 1.5)
+        #expect(zoomed.offset == .zero)
+        #expect(zoomed.zoomedOut(canvasSize: size) == .identity)
+
+        let maxed = ImageryViewport.identity.zoomed(to: 10.0, canvasSize: size)
+        #expect(maxed.scale == ImageryViewport.maxScale)
+        #expect(!maxed.canZoomIn)
+
+        // Anchor zoom keeps the tapped point fixed on screen.
+        let anchor = CGPoint(x: 200, y: 100)
+        let anchored = ImageryViewport.identity.zoomed(to: 2.5, anchor: anchor, canvasSize: size)
+        let mapped = anchored.transformedPoint(anchor, in: size)
+        #expect(abs(mapped.x - anchor.x) < 0.01)
+        #expect(abs(mapped.y - anchor.y) < 0.01)
+
+        // Panning clamps to image edges so empty margins never appear.
+        let pannedFar = anchored.panned(by: CGSize(width: 10_000, height: -10_000), canvasSize: size)
+        let maxOffset = (size.width * anchored.scale - size.width) / 2
+        #expect(pannedFar.offset.width == maxOffset)
+        #expect(pannedFar.offset.height == -maxOffset)
+    }
 }
