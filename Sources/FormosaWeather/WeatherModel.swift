@@ -308,8 +308,8 @@ final class WeatherModel: ObservableObject {
         while true {
             let target = selection
             let shouldBypassCache = bypassCache
-            async let forecastUpdate: Void = updateForecast(using: key, for: target.region)
-            async let weekUpdate: Void = updateWeeklyForecast(using: key, for: target.region)
+            async let forecastUpdate: Void = updateForecast(using: key, for: target.region, retryFailed: shouldBypassCache)
+            async let weekUpdate: Void = updateWeeklyForecast(using: key, for: target.region, retryFailed: shouldBypassCache)
             async let advisoryUpdate: Void = updateAdvisories(using: key, for: target.region, bypassCache: shouldBypassCache)
             await fetchObservation(using: key, for: target, bypassCache: shouldBypassCache)
             await forecastUpdate
@@ -327,11 +327,12 @@ final class WeatherModel: ObservableObject {
         }
     }
 
-    private func updateForecast(using key: String, for target: WeatherRegion) async {
+    private func updateForecast(using key: String, for target: WeatherRegion, retryFailed: Bool) async {
         let entry = await refreshedForecast(
             previous: forecastCache[target.id],
             category: .shortForecast,
-            datasetCode: target.dataset
+            datasetCode: target.dataset,
+            retryFailed: retryFailed
         ) {
             try await client.shortForecast(key: key, region: target)
         }
@@ -339,11 +340,12 @@ final class WeatherModel: ObservableObject {
         if target == region { setDisplayedForecast(entry) }
     }
 
-    private func updateWeeklyForecast(using key: String, for target: WeatherRegion) async {
+    private func updateWeeklyForecast(using key: String, for target: WeatherRegion, retryFailed: Bool) async {
         let entry = await refreshedForecast(
             previous: weeklyForecastCache[target.id],
             category: .weeklyForecast,
-            datasetCode: target.weeklyDataset
+            datasetCode: target.weeklyDataset,
+            retryFailed: retryFailed
         ) {
             try await client.weeklyForecast(key: key, region: target)
         }
@@ -355,18 +357,24 @@ final class WeatherModel: ObservableObject {
         previous: ForecastEntry<Value>?,
         category: RequestEvent.Category,
         datasetCode: String,
+        retryFailed: Bool,
         fetch: () async throws -> Value
     ) async -> ForecastEntry<Value> {
         if let previous, previous.nextAttempt > .now {
-            requestStatistics.record(RequestEvent(
-                timestamp: .now,
-                category: category,
-                datasetCode: datasetCode,
-                outcome: .cacheHit,
-                durationMs: 0,
-                bytes: nil
-            ))
-            return previous
+            let shouldRetryFailure = retryFailed && previous.error != nil && previous.error != .rateLimited
+            if !shouldRetryFailure {
+                if previous.forecast != nil {
+                    requestStatistics.record(RequestEvent(
+                        timestamp: .now,
+                        category: category,
+                        datasetCode: datasetCode,
+                        outcome: .cacheHit,
+                        durationMs: 0,
+                        bytes: nil
+                    ))
+                }
+                return previous
+            }
         }
         do {
             let latest = try await fetch()
