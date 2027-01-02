@@ -19,6 +19,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var settingsWindow: NSWindow?
+    private var statisticsWindow: NSWindow?
     private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -243,16 +244,44 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             window = settingsWindow
         } else {
             window = NSWindow(contentViewController: NSHostingController(
-                rootView: WeatherSettingsView(model: model, updateChecker: updateChecker)
+                rootView: WeatherSettingsView(
+                    model: model,
+                    updateChecker: updateChecker,
+                    requestStatistics: model.requestStatistics,
+                    openRequestStatistics: { [weak self] in self?.showRequestStatistics() }
+                )
             ))
             window.title = "Formosa Weather 設定"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.isReleasedWhenClosed = false
             window.delegate = self
-            window.setContentSize(NSSize(width: 480, height: 550))
+            window.setContentSize(NSSize(width: 480, height: 600))
             window.contentMinSize = NSSize(width: 410, height: 420)
             window.center()
             settingsWindow = window
+        }
+        activate()
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func showRequestStatistics() {
+        popover?.performClose(nil)
+        let window: NSWindow
+        if let statisticsWindow {
+            window = statisticsWindow
+        } else {
+            window = NSWindow(contentViewController: NSHostingController(
+                rootView: RequestStatisticsView(statistics: model.requestStatistics)
+            ))
+            window.title = "Formosa Weather — 請求統計"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.setContentSize(NSSize(width: 520, height: 620))
+            window.contentMinSize = NSSize(width: 460, height: 520)
+            window.center()
+            statisticsWindow = window
         }
         activate()
         if window.isMiniaturized { window.deminiaturize(nil) }
@@ -277,6 +306,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     func windowWillClose(_ notification: Notification) {
         if notification.object as? NSWindow === settingsWindow { settingsWindow = nil }
+        if notification.object as? NSWindow === statisticsWindow { statisticsWindow = nil }
     }
 
     private func activate() {

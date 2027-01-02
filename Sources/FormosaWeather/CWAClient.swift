@@ -42,8 +42,10 @@ enum WeatherError: LocalizedError, Equatable {
 actor CWAClient {
     private let session: URLSession
     private var observationData: [ObservationDataset: (data: Data, fetchedAt: Date)] = [:]
+    private let onEvent: (@Sendable (RequestEvent) -> Void)?
 
-    init() {
+    init(onEvent: (@Sendable (RequestEvent) -> Void)? = nil) {
+        self.onEvent = onEvent
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -65,18 +67,36 @@ actor CWAClient {
     ) async throws -> Observation {
         let now = Date.now
         let lifetime: TimeInterval = dataset == .tenMinute ? 600 : 3_600
+        let category: RequestEvent.Category = dataset == .tenMinute ? .tenMinuteObservation : .hourlyObservation
         let data: Data
         if let cached = observationData[dataset], !bypassCache,
            (0..<lifetime).contains(now.timeIntervalSince(cached.fetchedAt)) {
+            let started = Date.now
             data = cached.data
+            let observation = try Self.parse(data, dataset: dataset, now: .now, region: region, origin: origin)
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: category,
+                datasetCode: dataset.rawValue,
+                outcome: .cacheHit,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            return observation
         } else {
-            data = try await responseData(dataset: dataset.rawValue, key: key)
+            data = try await responseData(dataset: dataset.rawValue, category: category, key: key)
             observationData[dataset] = (data, .now)
         }
         return try Self.parse(data, dataset: dataset, now: .now, region: region, origin: origin)
     }
 
-    func responseData(dataset: String, key: String, filters: [URLQueryItem] = []) async throws -> Data {
+    func responseData(
+        dataset: String,
+        category: RequestEvent.Category,
+        key: String,
+        filters: [URLQueryItem] = []
+    ) async throws -> Data {
         var url = URLComponents()
         url.scheme = "https"
         url.host = "opendata.cwa.gov.tw"
@@ -86,21 +106,58 @@ actor CWAClient {
             URLQueryItem(name: "format", value: "JSON")
         ] + filters
         guard let endpoint = url.url else { throw WeatherError.invalidResponse }
+        let started = Date.now
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await session.data(from: endpoint)
         } catch let error as URLError where error.code == .timedOut {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            onEvent?(RequestEvent(
+                timestamp: .now, category: category, datasetCode: dataset,
+                outcome: .timeout, durationMs: elapsedMs, bytes: nil
+            ))
             throw WeatherError.timeout
         } catch {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            onEvent?(RequestEvent(
+                timestamp: .now, category: category, datasetCode: dataset,
+                outcome: .offline, durationMs: elapsedMs, bytes: nil
+            ))
             throw WeatherError.offline
         }
-        guard let response = response as? HTTPURLResponse else { throw WeatherError.invalidResponse }
+        let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+        guard let response = response as? HTTPURLResponse else {
+            onEvent?(RequestEvent(
+                timestamp: .now, category: category, datasetCode: dataset,
+                outcome: .failed, durationMs: elapsedMs, bytes: nil
+            ))
+            throw WeatherError.invalidResponse
+        }
         switch response.statusCode {
-        case 200: break
-        case 401, 403: throw WeatherError.unauthorized
-        case 429: throw WeatherError.rateLimited
-        default: throw WeatherError.http(response.statusCode)
+        case 200:
+            onEvent?(RequestEvent(
+                timestamp: .now, category: category, datasetCode: dataset,
+                outcome: .success(statusCode: 200), durationMs: elapsedMs, bytes: data.count
+            ))
+        case 401, 403:
+            onEvent?(RequestEvent(
+                timestamp: .now, category: category, datasetCode: dataset,
+                outcome: .httpError(statusCode: response.statusCode), durationMs: elapsedMs, bytes: nil
+            ))
+            throw WeatherError.unauthorized
+        case 429:
+            onEvent?(RequestEvent(
+                timestamp: .now, category: category, datasetCode: dataset,
+                outcome: .httpError(statusCode: 429), durationMs: elapsedMs, bytes: nil
+            ))
+            throw WeatherError.rateLimited
+        default:
+            onEvent?(RequestEvent(
+                timestamp: .now, category: category, datasetCode: dataset,
+                outcome: .httpError(statusCode: response.statusCode), durationMs: elapsedMs, bytes: nil
+            ))
+            throw WeatherError.http(response.statusCode)
         }
         return data
     }

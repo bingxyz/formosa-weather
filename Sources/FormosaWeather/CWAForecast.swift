@@ -2,10 +2,15 @@ import Foundation
 
 extension CWAClient {
     func shortForecast(key: String, region: WeatherRegion) async throws -> ShortForecast {
-        let data = try await responseData(dataset: region.dataset, key: key, filters: [
-            URLQueryItem(name: "LocationName", value: region.district),
-            URLQueryItem(name: "ElementName", value: "溫度,體感溫度,3小時降雨機率")
-        ])
+        let data = try await responseData(
+            dataset: region.dataset,
+            category: .shortForecast,
+            key: key,
+            filters: [
+                URLQueryItem(name: "LocationName", value: region.district),
+                URLQueryItem(name: "ElementName", value: "溫度,體感溫度,3小時降雨機率")
+            ]
+        )
         return try Self.parseShortForecast(data, geocode: region.id)
     }
 
@@ -58,10 +63,15 @@ extension CWAClient {
         )
     }
     func weeklyForecast(key: String, region: WeatherRegion) async throws -> WeeklyForecast {
-        let data = try await responseData(dataset: region.weeklyDataset, key: key, filters: [
-            URLQueryItem(name: "LocationName", value: region.district),
-            URLQueryItem(name: "ElementName", value: "最高溫度,最低溫度,天氣現象,12小時降雨機率")
-        ])
+        let data = try await responseData(
+            dataset: region.weeklyDataset,
+            category: .weeklyForecast,
+            key: key,
+            filters: [
+                URLQueryItem(name: "LocationName", value: region.district),
+                URLQueryItem(name: "ElementName", value: "最高溫度,最低溫度,天氣現象,12小時降雨機率")
+            ]
+        )
         return try Self.parseWeeklyForecast(data, geocode: region.id)
     }
 

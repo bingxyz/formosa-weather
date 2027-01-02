@@ -11,6 +11,7 @@ final class WeatherModel: ObservableObject {
     var region: WeatherRegion { selection.region }
     var usesCurrentLocation: Bool { selection.location != nil }
     let locationRequest = CurrentLocationRequest()
+    let requestStatistics = RequestStatistics()
     @Published private(set) var observation: Observation?
     @Published private(set) var forecast: ShortForecast?
     @Published private(set) var forecastError: WeatherError?
@@ -45,7 +46,7 @@ final class WeatherModel: ObservableObject {
         )
     }
 
-    private var client = CWAClient()
+    private lazy var client: CWAClient = makeClient()
     private let logger = Logger(subsystem: "tw.formosa-weather.app", category: "Observations")
     private var apiKey: String?
     private var scheduledRefresh: Task<Void, Never>?
@@ -65,6 +66,15 @@ final class WeatherModel: ObservableObject {
         let preference = WeatherLocationPreference.load(from: .standard)
         selection = WeatherSelection(region: preference.region)
         restoresCurrentLocation = preference.restoresCurrentLocation
+    }
+
+    private func makeClient() -> CWAClient {
+        let statistics = requestStatistics
+        return CWAClient { event in
+            Task { @MainActor in
+                statistics.record(event)
+            }
+        }
     }
 
     func start() {
@@ -193,7 +203,7 @@ final class WeatherModel: ObservableObject {
         forecastCache.removeAll()
         weeklyForecastCache.removeAll()
         setDisplayedWeek(nil)
-        client = CWAClient()
+        client = makeClient()
         rateLimitUntil = nil
         await fetchWeather(using: key)
     }
@@ -213,7 +223,7 @@ final class WeatherModel: ObservableObject {
                 forecastCache.removeAll()
                 weeklyForecastCache.removeAll()
                 setDisplayedWeek(nil)
-                client = CWAClient()
+                client = makeClient()
                 error = .missingKey
                 hasKey = false
                 isKeyVerified = false
@@ -265,7 +275,11 @@ final class WeatherModel: ObservableObject {
     }
 
     private func updateForecast(using key: String, for target: WeatherRegion) async {
-        let entry = await refreshedForecast(previous: forecastCache[target.id]) {
+        let entry = await refreshedForecast(
+            previous: forecastCache[target.id],
+            category: .shortForecast,
+            datasetCode: target.dataset
+        ) {
             try await client.shortForecast(key: key, region: target)
         }
         forecastCache[target.id] = entry
@@ -273,7 +287,11 @@ final class WeatherModel: ObservableObject {
     }
 
     private func updateWeeklyForecast(using key: String, for target: WeatherRegion) async {
-        let entry = await refreshedForecast(previous: weeklyForecastCache[target.id]) {
+        let entry = await refreshedForecast(
+            previous: weeklyForecastCache[target.id],
+            category: .weeklyForecast,
+            datasetCode: target.weeklyDataset
+        ) {
             try await client.weeklyForecast(key: key, region: target)
         }
         weeklyForecastCache[target.id] = entry
@@ -281,9 +299,22 @@ final class WeatherModel: ObservableObject {
     }
 
     private func refreshedForecast<Value: Sendable>(
-        previous: ForecastEntry<Value>?, fetch: () async throws -> Value
+        previous: ForecastEntry<Value>?,
+        category: RequestEvent.Category,
+        datasetCode: String,
+        fetch: () async throws -> Value
     ) async -> ForecastEntry<Value> {
-        if let previous, previous.nextAttempt > .now { return previous }
+        if let previous, previous.nextAttempt > .now {
+            requestStatistics.record(RequestEvent(
+                timestamp: .now,
+                category: category,
+                datasetCode: datasetCode,
+                outcome: .cacheHit,
+                durationMs: 0,
+                bytes: nil
+            ))
+            return previous
+        }
         do {
             let latest = try await fetch()
             return ForecastEntry(forecast: latest, error: nil, nextAttempt: WeatherTime.nextForecastRefresh(after: .now))

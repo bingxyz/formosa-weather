@@ -4,6 +4,8 @@ import SwiftUI
 struct WeatherSettingsView: View {
     @ObservedObject var model: WeatherModel
     @ObservedObject var updateChecker: UpdateChecker
+    @ObservedObject var requestStatistics: RequestStatistics
+    var openRequestStatistics: () -> Void = {}
     @State private var editingKey = false
     @State private var keyDraft = ""
     @State private var showingRemoval = false
@@ -133,6 +135,17 @@ struct WeatherSettingsView: View {
                     Text(error.localizedDescription)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                LabeledContent {
+                    Button("查看統計…", action: openRequestStatistics)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("請求統計")
+                        Text("本次啟動 · 已送出 \(requestStatistics.networkRequestCount) 次 API 請求")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
                 }
             }
         }
