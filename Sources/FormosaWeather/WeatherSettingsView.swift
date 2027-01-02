@@ -226,7 +226,8 @@ struct WeatherSettingsView: View {
                         let image = previewRenderer.image(
                             symbol: content.symbol,
                             temperature: content.temperature,
-                            style: model.menuBarColorStyle
+                            style: model.menuBarColorStyle,
+                            isNight: previewNight
                         )
                         VStack(spacing: 4) {
                             Image(nsImage: image)
@@ -258,7 +259,8 @@ struct WeatherSettingsView: View {
                                 symbol: content.symbol,
                                 temperature: content.temperature,
                                 style: model.menuBarColorStyle,
-                                advisoryTone: sample.tone
+                                advisoryTone: sample.tone,
+                                isNight: previewNight
                             )
                             VStack(spacing: 4) {
                                 Image(nsImage: image)

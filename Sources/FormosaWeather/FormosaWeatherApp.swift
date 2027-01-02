@@ -126,7 +126,8 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             symbol: content.symbol,
             temperature: content.temperature,
             style: model.menuBarColorStyle,
-            advisoryTone: model.menuBarAdvisoryTone
+            advisoryTone: model.menuBarAdvisoryTone,
+            isNight: isNight
         )
         button.imagePosition = .imageOnly
         button.setAccessibilityValue(temperature.map { isCurrent ? "實測氣溫 \($0)" : "上次實測氣溫 \($0)" } ?? "")

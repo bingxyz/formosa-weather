@@ -8,6 +8,7 @@ final class MenuBarLabelImage {
         temperature: String?,
         style: MenuBarColorStyle,
         advisoryTone: AdvisoryTone?,
+        isNight: Bool,
         image: NSImage
     )?
 
@@ -15,13 +16,15 @@ final class MenuBarLabelImage {
         symbol: String?,
         temperature: String?,
         style: MenuBarColorStyle = .system,
-        advisoryTone: AdvisoryTone? = nil
+        advisoryTone: AdvisoryTone? = nil,
+        isNight: Bool = false
     ) -> NSImage {
         if let cached,
            cached.symbol == symbol,
            cached.temperature == temperature,
            cached.style == style,
-           cached.advisoryTone == advisoryTone {
+           cached.advisoryTone == advisoryTone,
+           cached.isNight == isNight {
             return cached.image
         }
 
@@ -30,6 +33,7 @@ final class MenuBarLabelImage {
         let measureSymbolName: String? = switch symbol {
         case Self.cloudQuestionmarkSymbol: "cloud"
         case WeatherSymbol.cloudy: "cloud.fill"
+        case "cloud.moon", "cloud.moon.fill": "cloud.sun.fill"
         default: symbol
         }
         let measureIcon = measureSymbolName.flatMap {
@@ -65,12 +69,41 @@ final class MenuBarLabelImage {
                     height: iconSize.height
                 )
                 if symbol == Self.cloudQuestionmarkSymbol {
-                    Self.drawCloudQuestionmark(in: iconRect, base: baseConfig, style: style, usesTemplate: usesTemplate)
+                    Self.drawCloudQuestionmark(
+                        in: iconRect, base: baseConfig, style: style, usesTemplate: usesTemplate, isNight: isNight
+                    )
+                    if isNight {
+                        Self.drawNightSparkle(in: iconRect, style: style, usesTemplate: usesTemplate)
+                    }
                 } else if symbol == WeatherSymbol.cloudy {
-                    Self.drawDualCloud(in: iconRect, pointSize: 14, style: style, usesTemplate: usesTemplate)
+                    Self.drawDualCloud(
+                        in: iconRect, pointSize: 14, style: style, usesTemplate: usesTemplate, isNight: isNight
+                    )
+                    if isNight {
+                        Self.drawNightSparkle(in: iconRect, style: style, usesTemplate: usesTemplate)
+                    }
+                } else if symbol == "cloud.moon" || symbol == "cloud.moon.fill" {
+                    let matchedConfig = NSImage.SymbolConfiguration(pointSize: 14.6, weight: .medium)
+                    if let matchedIcon = Self.configuredSymbol(
+                        name: symbol, base: matchedConfig, style: style, usesTemplate: usesTemplate, isNight: isNight
+                    ) {
+                        let s = matchedIcon.size
+                        let drawRect = NSRect(
+                            x: iconRect.midX - s.width / 2,
+                            y: iconRect.midY - s.height / 2,
+                            width: s.width,
+                            height: s.height
+                        )
+                        matchedIcon.draw(in: drawRect)
+                    }
                 } else {
-                    let configuredIcon = Self.configuredSymbol(name: symbol, base: baseConfig, style: style, usesTemplate: usesTemplate)
+                    let configuredIcon = Self.configuredSymbol(
+                        name: symbol, base: baseConfig, style: style, usesTemplate: usesTemplate, isNight: isNight
+                    )
                     configuredIcon?.draw(in: iconRect)
+                    if isNight, Self.supportsNightCloudSparkle(symbol) {
+                        Self.drawNightSparkle(in: iconRect, style: style, usesTemplate: usesTemplate)
+                    }
                 }
             }
             if let temperature {
@@ -96,7 +129,10 @@ final class MenuBarLabelImage {
         }
         // Only when icon, text, and no colored advisory dot are default do we emit a monochrome template image.
         result.isTemplate = usesTemplate
-        cached = (symbol: symbol, temperature: temperature, style: style, advisoryTone: advisoryTone, image: result)
+        cached = (
+            symbol: symbol, temperature: temperature, style: style,
+            advisoryTone: advisoryTone, isNight: isNight, image: result
+        )
         return result
     }
 
@@ -129,13 +165,17 @@ final class MenuBarLabelImage {
     }
 
     private static func drawCloudQuestionmark(
-        in rect: NSRect, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle, usesTemplate: Bool
+        in rect: NSRect, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle, usesTemplate: Bool, isNight: Bool
     ) {
-        let cloud = configuredSymbol(name: "cloud", base: base, style: style, usesTemplate: usesTemplate)
+        let cloud = configuredSymbol(
+            name: "cloud", base: base, style: style, usesTemplate: usesTemplate, isNight: isNight
+        )
         cloud?.draw(in: rect)
 
         let questionConfig = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .bold)
-        let question = configuredSymbol(name: "questionmark", base: questionConfig, style: style, usesTemplate: usesTemplate)
+        let question = configuredSymbol(
+            name: "questionmark", base: questionConfig, style: style, usesTemplate: usesTemplate, isNight: isNight
+        )
         guard let question else { return }
         let qSize = question.size
         // Shift slightly below the geometric center to sit visually centered inside the wider lower cloud body.
@@ -149,7 +189,7 @@ final class MenuBarLabelImage {
     }
 
     private static func configuredSymbol(
-        name: String, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle, usesTemplate: Bool
+        name: String, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle, usesTemplate: Bool, isNight: Bool
     ) -> NSImage? {
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return nil }
         switch style.iconMode {
@@ -160,7 +200,7 @@ final class MenuBarLabelImage {
             let config = base.applying(NSImage.SymbolConfiguration(paletteColors: [.labelColor, .labelColor, .labelColor]))
             return symbol.withSymbolConfiguration(config)
         case .colorful:
-            let colors = colorfulPalette(for: name)
+            let colors = colorfulPalette(for: name, isNight: isNight)
             let config = base.applying(NSImage.SymbolConfiguration(paletteColors: colors))
             return symbol.withSymbolConfiguration(config)
         }
@@ -175,14 +215,60 @@ final class MenuBarLabelImage {
         }
     }
 
-    private static func drawDualCloud(in rect: NSRect, pointSize: CGFloat, style: MenuBarColorStyle, usesTemplate: Bool) {
+    private static func supportsNightCloudSparkle(_ symbol: String) -> Bool {
+        switch symbol {
+        case "cloud", "cloud.fill",
+             "cloud.rain", "cloud.rain.fill",
+             "cloud.bolt.rain", "cloud.bolt.rain.fill",
+             "cloud.fog", "cloud.fog.fill",
+             "cloud.snow", "cloud.snow.fill":
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func drawNightSparkle(in rect: NSRect, style: MenuBarColorStyle, usesTemplate: Bool) {
+        let color: NSColor = switch style.iconMode {
+        case .system:
+            usesTemplate ? NSColor.black.withAlphaComponent(0.9) : NSColor.labelColor.withAlphaComponent(0.9)
+        case .colorful:
+            moonColor
+        }
+        color.setFill()
+
+        // Crisp 4-point star near the upper-right of the cloud.
+        let mainCenter = NSPoint(x: rect.maxX - 2.2, y: rect.maxY - 2.4)
+        fourPointStarPath(center: mainCenter, radius: 2.3).fill()
+    }
+
+    private static func fourPointStarPath(center: NSPoint, radius: CGFloat) -> NSBezierPath {
+        let inner = radius * 0.28
+        let path = NSBezierPath()
+        for i in 0..<8 {
+            let angle = CGFloat(i) * (.pi / 4.0)
+            let r = (i % 2 == 0) ? radius : inner
+            let point = NSPoint(x: center.x + cos(angle) * r, y: center.y + sin(angle) * r)
+            if i == 0 {
+                path.move(to: point)
+            } else {
+                path.line(to: point)
+            }
+        }
+        path.close()
+        return path
+    }
+
+    private static func drawDualCloud(
+        in rect: NSRect, pointSize: CGFloat, style: MenuBarColorStyle, usesTemplate: Bool, isNight: Bool
+    ) {
         let (backColor, frontColor): (NSColor, NSColor) = switch style.iconMode {
         case .system:
             usesTemplate
                 ? (NSColor.black.withAlphaComponent(0.45), .black)
                 : (NSColor.labelColor.withAlphaComponent(0.45), .labelColor)
         case .colorful:
-            (cloudDeepColor, cloudLightColor)
+            isNight ? (nightCloudDeepColor, nightCloudLightColor) : (cloudDeepColor, cloudLightColor)
         }
 
         let backConfig = NSImage.SymbolConfiguration(pointSize: pointSize * 0.78, weight: .medium)
@@ -232,10 +318,40 @@ final class MenuBarLabelImage {
             : NSColor(srgbRed: 0.18, green: 0.33, blue: 0.52, alpha: 1.0)
     }
 
+    private static let nightCloudLightColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.62, green: 0.68, blue: 0.94, alpha: 1.0)
+            : NSColor(srgbRed: 0.30, green: 0.35, blue: 0.60, alpha: 1.0)
+    }
+
+    private static let nightCloudMidColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.50, green: 0.56, blue: 0.85, alpha: 1.0)
+            : NSColor(srgbRed: 0.24, green: 0.28, blue: 0.54, alpha: 1.0)
+    }
+
+    private static let nightCloudDeepColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.34, green: 0.39, blue: 0.68, alpha: 1.0)
+            : NSColor(srgbRed: 0.16, green: 0.19, blue: 0.42, alpha: 1.0)
+    }
+
+    private static let nightRainColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.36, green: 0.76, blue: 1.0, alpha: 1.0)
+            : NSColor(srgbRed: 0.10, green: 0.42, blue: 0.82, alpha: 1.0)
+    }
+
+    private static let nightFogColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.58, green: 0.78, blue: 0.84, alpha: 1.0)
+            : NSColor(srgbRed: 0.24, green: 0.46, blue: 0.54, alpha: 1.0)
+    }
+
     private static let moonColor = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.98, green: 0.84, blue: 0.36, alpha: 1.0)
-            : NSColor(srgbRed: 0.32, green: 0.38, blue: 0.72, alpha: 1.0)
+            ? NSColor(srgbRed: 0.99, green: 0.86, blue: 0.42, alpha: 1.0)
+            : NSColor(srgbRed: 0.84, green: 0.58, blue: 0.04, alpha: 1.0)
     }
 
     private static let boltColor = NSColor(name: nil) { appearance in
@@ -244,30 +360,33 @@ final class MenuBarLabelImage {
             : NSColor(srgbRed: 0.82, green: 0.55, blue: 0.0, alpha: 1.0)
     }
 
-    private static func colorfulPalette(for symbolName: String) -> [NSColor] {
+    private static func colorfulPalette(for symbolName: String, isNight: Bool) -> [NSColor] {
+        let cloud = isNight ? nightCloudMidColor : cloudMidColor
+        let rain = isNight ? nightRainColor : NSColor.systemBlue
+        let fog = isNight ? nightFogColor : NSColor.systemTeal
         switch symbolName {
         case "sun.max", "sun.max.fill":
             return [.systemOrange]
         case "moon.stars", "moon.stars.fill":
             return [moonColor, moonColor]
         case "cloud.sun", "cloud.sun.fill":
-            return [cloudMidColor, .systemOrange]
+            return [cloud, .systemOrange]
         case "cloud.moon", "cloud.moon.fill":
-            return [cloudMidColor, moonColor]
+            return [cloud, moonColor]
         case "cloud", "cloud.fill":
-            return [cloudMidColor]
+            return [cloud]
         case "cloud.rain", "cloud.rain.fill":
-            return [cloudMidColor, .systemBlue]
+            return [cloud, rain]
         case "cloud.bolt.rain", "cloud.bolt.rain.fill":
-            return [cloudMidColor, boltColor, .systemBlue]
+            return [cloud, boltColor, rain]
         case "cloud.snow", "cloud.snow.fill":
-            return [cloudMidColor, .systemCyan]
+            return [cloud, .systemCyan]
         case "cloud.fog", "cloud.fog.fill":
-            return [cloudMidColor, .systemTeal]
+            return [cloud, fog]
         case "clock":
             return [.systemOrange]
         default:
-            return [cloudMidColor]
+            return [cloud]
         }
     }
 }
