@@ -1,5 +1,16 @@
 import Foundation
 
+enum AdvisoryTone: Int, Sendable, Equatable, Comparable {
+    case neutral = 0
+    case yellow = 1
+    case orange = 2
+    case red = 3
+
+    static func < (lhs: AdvisoryTone, rhs: AdvisoryTone) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
 struct WeatherAdvisory: Identifiable, Sendable, Equatable {
     enum Severity: Int, Sendable, Comparable {
         case advisory = 0
@@ -107,6 +118,24 @@ struct WeatherAdvisory: Identifiable, Sendable, Equatable {
         return []
     }
 
+    var tone: AdvisoryTone {
+        if let lamp {
+            switch lamp {
+            case .yellow: return .yellow
+            case .orange: return .orange
+            case .red: return .red
+            }
+        }
+        let combined = "\(title) \(phenomena ?? "") \(significance ?? "")"
+        if combined.contains("颱風") || combined.contains("超大豪雨") {
+            return .red
+        }
+        if combined.contains("豪雨") || combined.contains("大豪雨") {
+            return .orange
+        }
+        return .neutral
+    }
+
     var severity: Severity {
         if lamp == .red { return .extreme }
         if lamp == .orange { return .warning }
@@ -172,6 +201,12 @@ struct WeatherAdvisory: Identifiable, Sendable, Equatable {
             return true
         }
         return false
+    }
+}
+
+extension Array where Element == WeatherAdvisory {
+    var highestTone: AdvisoryTone? {
+        map(\.tone).max()
     }
 }
 

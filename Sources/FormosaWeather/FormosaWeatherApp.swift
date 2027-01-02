@@ -92,7 +92,8 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         button.image = menuBarLabelImage.image(
             symbol: content.symbol,
             temperature: content.temperature,
-            style: model.menuBarColorStyle
+            style: model.menuBarColorStyle,
+            advisoryTone: model.menuBarAdvisoryTone
         )
         button.imagePosition = .imageOnly
         button.setAccessibilityValue(temperature.map { isCurrent ? "實測氣溫 \($0)" : "上次實測氣溫 \($0)" } ?? "")
@@ -480,7 +481,7 @@ private struct WeatherPanel: View {
 
     private func advisoryBanner(_ advisories: [WeatherAdvisory]) -> some View {
         let primary = advisories[0]
-        let bannerTone = highestAdvisoryTone(in: advisories)
+        let bannerTone = advisories.highestTone ?? .neutral
         let tint = advisoryToneColor(bannerTone)
         let isMultiple = advisories.count > 1
 
@@ -649,40 +650,7 @@ private struct WeatherPanel: View {
         }
     }
 
-    private enum AdvisoryBannerTone: Int, Comparable {
-        case neutral = 0
-        case yellow = 1
-        case orange = 2
-        case red = 3
-
-        static func < (lhs: AdvisoryBannerTone, rhs: AdvisoryBannerTone) -> Bool {
-            lhs.rawValue < rhs.rawValue
-        }
-    }
-
-    private func highestAdvisoryTone(in advisories: [WeatherAdvisory]) -> AdvisoryBannerTone {
-        advisories.map(advisoryTone(for:)).max() ?? .neutral
-    }
-
-    private func advisoryTone(for advisory: WeatherAdvisory) -> AdvisoryBannerTone {
-        if let lamp = advisory.lamp {
-            switch lamp {
-            case .yellow: return .yellow
-            case .orange: return .orange
-            case .red: return .red
-            }
-        }
-        let combined = "\(advisory.title) \(advisory.phenomena ?? "") \(advisory.significance ?? "")"
-        if combined.contains("颱風") || combined.contains("超大豪雨") {
-            return .red
-        }
-        if combined.contains("豪雨") || combined.contains("大豪雨") {
-            return .orange
-        }
-        return .neutral
-    }
-
-    private func advisoryToneColor(_ tone: AdvisoryBannerTone) -> Color {
+    private func advisoryToneColor(_ tone: AdvisoryTone) -> Color {
         switch tone {
         case .red: lampColor(.red)
         case .orange: lampColor(.orange)

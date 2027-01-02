@@ -3,16 +3,29 @@ import AppKit
 @MainActor
 final class MenuBarLabelImage {
     static let cloudQuestionmarkSymbol = WeatherSymbol.unknown
-    private var cached: (symbol: String?, temperature: String?, style: MenuBarColorStyle, image: NSImage)?
+    private var cached: (
+        symbol: String?,
+        temperature: String?,
+        style: MenuBarColorStyle,
+        advisoryTone: AdvisoryTone?,
+        image: NSImage
+    )?
 
-    func image(symbol: String?, temperature: String?, style: MenuBarColorStyle = .system) -> NSImage {
+    func image(
+        symbol: String?,
+        temperature: String?,
+        style: MenuBarColorStyle = .system,
+        advisoryTone: AdvisoryTone? = nil
+    ) -> NSImage {
         if let cached,
            cached.symbol == symbol,
            cached.temperature == temperature,
-           cached.style == style {
+           cached.style == style,
+           cached.advisoryTone == advisoryTone {
             return cached.image
         }
 
+        let usesTemplate = style.usesTemplateImage && advisoryTone == nil
         let baseConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
         let measureSymbolName: String? = switch symbol {
         case Self.cloudQuestionmarkSymbol: "cloud"
@@ -34,9 +47,13 @@ final class MenuBarLabelImage {
             : baseIconSize
         let captionSize = measureCaption?.size() ?? .zero
         let spacing: CGFloat = measureIcon != nil && captionSize.width > 0 ? 5 : 0
+        let contentWidth = iconSize.width + spacing + captionSize.width
+        let dotDiameter: CGFloat = 5.5
+        let dotSpacing: CGFloat = advisoryTone != nil && contentWidth > 0 ? 4.5 : 0
+        let dotWidth: CGFloat = advisoryTone != nil ? dotDiameter : 0
         let size = NSSize(
-            width: ceil(iconSize.width + spacing + captionSize.width),
-            height: ceil(max(iconSize.height, captionSize.height))
+            width: ceil(contentWidth + dotSpacing + dotWidth),
+            height: ceil(max(iconSize.height, captionSize.height, dotDiameter))
         )
 
         let result = NSImage(size: size, flipped: false) { _ in
@@ -48,38 +65,77 @@ final class MenuBarLabelImage {
                     height: iconSize.height
                 )
                 if symbol == Self.cloudQuestionmarkSymbol {
-                    Self.drawCloudQuestionmark(in: iconRect, base: baseConfig, style: style)
+                    Self.drawCloudQuestionmark(in: iconRect, base: baseConfig, style: style, usesTemplate: usesTemplate)
                 } else if symbol == WeatherSymbol.cloudy {
-                    Self.drawDualCloud(in: iconRect, pointSize: 14, style: style)
+                    Self.drawDualCloud(in: iconRect, pointSize: 14, style: style, usesTemplate: usesTemplate)
                 } else {
-                    let configuredIcon = Self.configuredSymbol(name: symbol, base: baseConfig, style: style)
+                    let configuredIcon = Self.configuredSymbol(name: symbol, base: baseConfig, style: style, usesTemplate: usesTemplate)
                     configuredIcon?.draw(in: iconRect)
                 }
             }
             if let temperature {
-                let textColor = Self.textColor(for: style)
+                let textColor = Self.textColor(for: style, usesTemplate: usesTemplate)
                 let caption = NSAttributedString(string: temperature, attributes: [
                     .font: font,
                     .foregroundColor: textColor
                 ])
                 caption.draw(at: NSPoint(x: iconSize.width + spacing, y: (size.height - captionSize.height) / 2))
             }
+            if let advisoryTone {
+                let dotRect = NSRect(
+                    x: contentWidth + dotSpacing,
+                    y: (size.height - dotDiameter) / 2,
+                    width: dotDiameter,
+                    height: dotDiameter
+                )
+                let path = NSBezierPath(ovalIn: dotRect)
+                Self.advisoryDotColor(for: advisoryTone).setFill()
+                path.fill()
+            }
             return true
         }
-        // Only when both icon and text use the default style do we emit a monochrome template image.
-        result.isTemplate = style.usesTemplateImage
-        cached = (symbol: symbol, temperature: temperature, style: style, image: result)
+        // Only when icon, text, and no colored advisory dot are default do we emit a monochrome template image.
+        result.isTemplate = usesTemplate
+        cached = (symbol: symbol, temperature: temperature, style: style, advisoryTone: advisoryTone, image: result)
         return result
     }
 
+    private static func advisoryDotColor(for tone: AdvisoryTone) -> NSColor {
+        switch tone {
+        case .red:
+            NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return isDark
+                    ? NSColor(srgbRed: 1.0, green: 0.36, blue: 0.36, alpha: 1)
+                    : NSColor(srgbRed: 0.86, green: 0.14, blue: 0.14, alpha: 1)
+            }
+        case .orange:
+            NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return isDark
+                    ? NSColor(srgbRed: 1.0, green: 0.62, blue: 0.14, alpha: 1)
+                    : NSColor(srgbRed: 0.90, green: 0.44, blue: 0.02, alpha: 1)
+            }
+        case .yellow:
+            NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return isDark
+                    ? NSColor(srgbRed: 0.98, green: 0.84, blue: 0.22, alpha: 1)
+                    : NSColor(srgbRed: 0.82, green: 0.64, blue: 0.0, alpha: 1)
+            }
+        case .neutral:
+            .secondaryLabelColor
+        }
+    }
+
     private static func drawCloudQuestionmark(
-        in rect: NSRect, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle
+        in rect: NSRect, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle, usesTemplate: Bool
     ) {
-        let cloud = configuredSymbol(name: "cloud", base: base, style: style)
+        let cloud = configuredSymbol(name: "cloud", base: base, style: style, usesTemplate: usesTemplate)
         cloud?.draw(in: rect)
 
         let questionConfig = NSImage.SymbolConfiguration(pointSize: 7.5, weight: .bold)
-        let question = configuredSymbol(name: "questionmark", base: questionConfig, style: style)
+        let question = configuredSymbol(name: "questionmark", base: questionConfig, style: style, usesTemplate: usesTemplate)
         guard let question else { return }
         let qSize = question.size
         // Shift slightly below the geometric center to sit visually centered inside the wider lower cloud body.
@@ -93,12 +149,12 @@ final class MenuBarLabelImage {
     }
 
     private static func configuredSymbol(
-        name: String, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle
+        name: String, base: NSImage.SymbolConfiguration, style: MenuBarColorStyle, usesTemplate: Bool
     ) -> NSImage? {
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return nil }
         switch style.iconMode {
         case .system:
-            if style.usesTemplateImage {
+            if usesTemplate {
                 return symbol.withSymbolConfiguration(base)
             }
             let config = base.applying(NSImage.SymbolConfiguration(paletteColors: [.labelColor, .labelColor, .labelColor]))
@@ -110,19 +166,19 @@ final class MenuBarLabelImage {
         }
     }
 
-    private static func textColor(for style: MenuBarColorStyle) -> NSColor {
+    private static func textColor(for style: MenuBarColorStyle, usesTemplate: Bool) -> NSColor {
         switch style.textMode {
         case .system:
-            return style.usesTemplateImage ? .black : .labelColor
+            return usesTemplate ? .black : .labelColor
         case .custom:
             return style.textColor.nsColor
         }
     }
 
-    private static func drawDualCloud(in rect: NSRect, pointSize: CGFloat, style: MenuBarColorStyle) {
+    private static func drawDualCloud(in rect: NSRect, pointSize: CGFloat, style: MenuBarColorStyle, usesTemplate: Bool) {
         let (backColor, frontColor): (NSColor, NSColor) = switch style.iconMode {
         case .system:
-            style.usesTemplateImage
+            usesTemplate
                 ? (NSColor.black.withAlphaComponent(0.45), .black)
                 : (NSColor.labelColor.withAlphaComponent(0.45), .labelColor)
         case .colorful:

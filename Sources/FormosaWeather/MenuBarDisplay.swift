@@ -48,6 +48,17 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
     static func saveShowsDecimal(_ value: Bool, to defaults: UserDefaults) {
         defaults.set(value, forKey: "showsMenuBarDecimal")
     }
+
+    static func loadShowsAdvisoryDot(from defaults: UserDefaults) -> Bool {
+        if defaults.object(forKey: "showsMenuBarAdvisoryDot") == nil {
+            return true
+        }
+        return defaults.bool(forKey: "showsMenuBarAdvisoryDot")
+    }
+
+    static func saveShowsAdvisoryDot(_ value: Bool, to defaults: UserDefaults) {
+        defaults.set(value, forKey: "showsMenuBarAdvisoryDot")
+    }
 }
 
 enum MenuBarIconColorMode: String, CaseIterable, Identifiable, Equatable, Sendable {

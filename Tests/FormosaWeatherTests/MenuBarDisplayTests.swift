@@ -91,5 +91,24 @@ struct MenuBarDisplayTests {
         )
         #expect(!dualCloudImage.isTemplate)
         #expect(dualCloudImage.size.width > 0 && dualCloudImage.size.height > 0)
+
+        let advisoryDotImage = renderer.image(
+            symbol: "sun.max.fill",
+            temperature: "22°",
+            style: .system,
+            advisoryTone: .yellow
+        )
+        #expect(!advisoryDotImage.isTemplate)
+        #expect(advisoryDotImage.size.width > systemImage.size.width)
+    }
+
+    @Test func advisoryDotPreferenceDefaultsToEnabledAndPersists() throws {
+        let suite = "tw.formosa-weather.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(MenuBarDisplay.loadShowsAdvisoryDot(from: defaults) == true)
+        MenuBarDisplay.saveShowsAdvisoryDot(false, to: defaults)
+        #expect(MenuBarDisplay.loadShowsAdvisoryDot(from: defaults) == false)
     }
 }

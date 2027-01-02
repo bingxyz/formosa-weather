@@ -29,6 +29,9 @@ final class WeatherModel: ObservableObject {
     @Published var showsMenuBarDecimal = MenuBarDisplay.loadShowsDecimal(from: .standard) {
         didSet { MenuBarDisplay.saveShowsDecimal(showsMenuBarDecimal, to: .standard) }
     }
+    @Published var showsMenuBarAdvisoryDot = MenuBarDisplay.loadShowsAdvisoryDot(from: .standard) {
+        didSet { MenuBarDisplay.saveShowsAdvisoryDot(showsMenuBarAdvisoryDot, to: .standard) }
+    }
     @Published var menuBarIconColorMode = MenuBarIconColorMode.load(from: .standard) {
         didSet { menuBarIconColorMode.save(to: .standard) }
     }
@@ -37,6 +40,10 @@ final class WeatherModel: ObservableObject {
     }
     @Published var menuBarCustomTextColor = MenuBarColor.load(from: .standard) {
         didSet { menuBarCustomTextColor.save(to: .standard) }
+    }
+
+    var menuBarAdvisoryTone: AdvisoryTone? {
+        showsMenuBarAdvisoryDot ? advisories.highestTone : nil
     }
 
     var menuBarColorStyle: MenuBarColorStyle {

@@ -23,6 +23,7 @@ struct WeatherSettingsView: View {
                 .pickerStyle(.radioGroup)
                 Toggle("顯示小數點一位", isOn: $model.showsMenuBarDecimal)
                     .disabled(model.menuBarDisplay == .iconOnly)
+                Toggle("顯示氣象特報圓點", isOn: $model.showsMenuBarAdvisoryDot)
                 Picker("圖示配色", selection: $model.menuBarIconColorMode) {
                     ForEach(MenuBarIconColorMode.allCases) { mode in
                         Text(mode.title).tag(mode)
@@ -163,6 +164,12 @@ struct WeatherSettingsView: View {
         var id: String { symbol }
     }
 
+    private struct AdvisoryPreviewSample: Identifiable {
+        let label: String
+        let tone: AdvisoryTone
+        var id: AdvisoryTone { tone }
+    }
+
     private static let previewSamples: [PreviewSample] = [
         .init(label: "晴", symbol: "sun.max.fill", celsius: 28.4),
         .init(label: "多雲時晴", symbol: "cloud.sun.fill", celsius: 24.2),
@@ -175,39 +182,80 @@ struct WeatherSettingsView: View {
         .init(label: "天氣未知", symbol: WeatherSymbol.unknown, celsius: 20.5)
     ]
 
+    private static let advisoryPreviewSamples: [AdvisoryPreviewSample] = [
+        .init(label: "黃色燈號", tone: .yellow),
+        .init(label: "橙色燈號", tone: .orange),
+        .init(label: "紅色燈號", tone: .red)
+    ]
+
     private var menuBarPreview: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
         return VStack(alignment: .leading, spacing: 6) {
             Text("選單列預覽")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(Self.previewSamples) { sample in
-                    let formattedTemp = MenuBarDisplay.formatTemperature(
-                        sample.celsius,
-                        showsDecimal: model.showsMenuBarDecimal
-                    )
-                    let content = model.menuBarDisplay.content(
-                        symbol: sample.symbol,
-                        temperature: formattedTemp,
-                        isCurrent: true
-                    )
-                    let image = previewRenderer.image(
-                        symbol: content.symbol,
-                        temperature: content.temperature,
-                        style: model.menuBarColorStyle
-                    )
-                    VStack(spacing: 4) {
-                        Image(nsImage: image)
-                            .frame(height: 18)
-                        Text(sample.label)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+            VStack(spacing: 10) {
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(Self.previewSamples) { sample in
+                        let formattedTemp = MenuBarDisplay.formatTemperature(
+                            sample.celsius,
+                            showsDecimal: model.showsMenuBarDecimal
+                        )
+                        let content = model.menuBarDisplay.content(
+                            symbol: sample.symbol,
+                            temperature: formattedTemp,
+                            isCurrent: true
+                        )
+                        let image = previewRenderer.image(
+                            symbol: content.symbol,
+                            temperature: content.temperature,
+                            style: model.menuBarColorStyle
+                        )
+                        VStack(spacing: 4) {
+                            Image(nsImage: image)
+                                .frame(height: 18)
+                            Text(sample.label)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(sample.label) 預覽")
                     }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(sample.label) 預覽")
+                }
+                if model.showsMenuBarAdvisoryDot {
+                    Divider()
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        ForEach(Self.advisoryPreviewSamples) { sample in
+                            let formattedTemp = MenuBarDisplay.formatTemperature(
+                                13.6,
+                                showsDecimal: model.showsMenuBarDecimal
+                            )
+                            let content = model.menuBarDisplay.content(
+                                symbol: "cloud.fill",
+                                temperature: formattedTemp,
+                                isCurrent: true
+                            )
+                            let image = previewRenderer.image(
+                                symbol: content.symbol,
+                                temperature: content.temperature,
+                                style: model.menuBarColorStyle,
+                                advisoryTone: sample.tone
+                            )
+                            VStack(spacing: 4) {
+                                Image(nsImage: image)
+                                    .frame(height: 18)
+                                Text(sample.label)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(sample.label) 預覽")
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 10)
