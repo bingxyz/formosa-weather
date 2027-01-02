@@ -75,6 +75,38 @@ struct WeatherAdvisory: Identifiable, Sendable, Equatable {
         self.webURL = webURL
     }
 
+    struct LampCriterion: Identifiable, Sendable, Equatable {
+        let lamp: AlertLamp
+        let description: String
+        var id: AlertLamp { lamp }
+    }
+
+    var lampCriteriaLegend: [LampCriterion] {
+        let combined = "\(title) \(phenomena ?? "")"
+        if combined.contains("低溫") || combined.contains("寒") {
+            return [
+                LampCriterion(lamp: .red, description: "平地連續 24 小時氣溫 6°C 以下"),
+                LampCriterion(lamp: .orange, description: "平地最低氣溫 6°C 以下，或 10°C 以下且連續 24 小時 12°C 以下"),
+                LampCriterion(lamp: .yellow, description: "平地最低氣溫 10°C 以下")
+            ]
+        }
+        if combined.contains("強風") || combined.contains("風") {
+            return [
+                LampCriterion(lamp: .red, description: "平均風 12 級以上或陣風 14 級以上"),
+                LampCriterion(lamp: .orange, description: "平均風 9 級以上或陣風 11 級以上"),
+                LampCriterion(lamp: .yellow, description: "平均風 6 級以上或陣風 8 級以上")
+            ]
+        }
+        if combined.contains("高溫") {
+            return [
+                LampCriterion(lamp: .red, description: "氣溫達 38°C 以上，且持續 3 日以上"),
+                LampCriterion(lamp: .orange, description: "氣溫達 38°C 以上，或 36°C 以上且持續 3 日以上"),
+                LampCriterion(lamp: .yellow, description: "氣溫達 36°C 以上")
+            ]
+        }
+        return []
+    }
+
     var severity: Severity {
         if lamp == .red { return .extreme }
         if lamp == .orange { return .warning }

@@ -334,6 +334,8 @@ private struct WeatherPanel: View {
     @State private var isHoveringSourceLink = false
     @State private var activeObservationTooltip: ObservationTooltip?
     @State private var showingAdvisories = false
+    @State private var isHoveringAdvisoryHeader = false
+    @State private var hoveredLampAdvisory: WeatherAdvisory?
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -409,6 +411,7 @@ private struct WeatherPanel: View {
 
             if !model.advisories.isEmpty {
                 advisoryBanner(model.advisories)
+                    .zIndex(20)
             }
 
             if let observation = model.observation {
@@ -521,7 +524,7 @@ private struct WeatherPanel: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         if let lamp = primary.lamp {
-                            advisoryLampBadge(lamp)
+                            advisoryLampBadge(lamp, for: primary)
                         }
                         Spacer(minLength: 4)
                         if let endTime = primary.endTime, !showingAdvisories {
@@ -532,11 +535,16 @@ private struct WeatherPanel: View {
                     }
                     Image(systemName: showingAdvisories ? "chevron.up" : "chevron.down")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(isHoveringAdvisoryHeader ? .primary : .secondary)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.12)) {
+                    isHoveringAdvisoryHeader = hovering
+                }
+            }
 
             if showingAdvisories {
                 Divider().opacity(0.6)
@@ -566,7 +574,7 @@ private struct WeatherPanel: View {
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.primary)
                                     if let lamp = advisory.lamp {
-                                        advisoryLampBadge(lamp)
+                                        advisoryLampBadge(lamp, for: advisory)
                                     }
                                     Spacer(minLength: 4)
                                     if let range = advisoryTimeRange(advisory) {
@@ -603,17 +611,41 @@ private struct WeatherPanel: View {
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(bannerTone == .neutral
-                    ? Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05)
-                    : tint.opacity(colorScheme == .dark ? 0.16 : 0.10))
+                    ? Color.primary.opacity(isHoveringAdvisoryHeader
+                        ? (colorScheme == .dark ? 0.13 : 0.09)
+                        : (colorScheme == .dark ? 0.08 : 0.05))
+                    : tint.opacity(isHoveringAdvisoryHeader
+                        ? (colorScheme == .dark ? 0.24 : 0.17)
+                        : (colorScheme == .dark ? 0.16 : 0.10)))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(bannerTone == .neutral
-                    ? Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.14)
-                    : tint.opacity(colorScheme == .dark ? 0.40 : 0.28), lineWidth: 0.75)
+                    ? Color.primary.opacity(isHoveringAdvisoryHeader
+                        ? (colorScheme == .dark ? 0.30 : 0.24)
+                        : (colorScheme == .dark ? 0.18 : 0.14))
+                    : tint.opacity(isHoveringAdvisoryHeader
+                        ? (colorScheme == .dark ? 0.60 : 0.48)
+                        : (colorScheme == .dark ? 0.40 : 0.28)), lineWidth: 0.75)
         )
+        .overlay(alignment: .topLeading) {
+            if let advisory = hoveredLampAdvisory, !advisory.lampCriteriaLegend.isEmpty {
+                GeometryReader { proxy in
+                    advisoryLampLegendCard(advisory)
+                        .frame(width: proxy.size.width, alignment: .leading)
+                        .offset(y: proxy.size.height + 6)
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+        }
         .onChange(of: model.region.id) { _ in
             showingAdvisories = false
+            isHoveringAdvisoryHeader = false
+            hoveredLampAdvisory = nil
+        }
+        .onChange(of: showingAdvisories) { _ in
+            hoveredLampAdvisory = nil
         }
     }
 
@@ -659,8 +691,9 @@ private struct WeatherPanel: View {
         }
     }
 
-    private func advisoryLampBadge(_ lamp: WeatherAdvisory.AlertLamp) -> some View {
+    private func advisoryLampBadge(_ lamp: WeatherAdvisory.AlertLamp, for advisory: WeatherAdvisory) -> some View {
         let color = lampColor(lamp)
+        let isHovered = hoveredLampAdvisory?.id == advisory.id
         return HStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                 .fill(color)
@@ -671,7 +704,64 @@ private struct WeatherPanel: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
-        .background(color.opacity(colorScheme == .dark ? 0.20 : 0.14), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .background(
+            color.opacity(isHovered ? (colorScheme == .dark ? 0.34 : 0.24) : (colorScheme == .dark ? 0.20 : 0.14)),
+            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+        )
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                if hovering {
+                    hoveredLampAdvisory = advisory
+                } else if hoveredLampAdvisory?.id == advisory.id {
+                    hoveredLampAdvisory = nil
+                }
+            }
+        }
+    }
+
+    private func advisoryLampLegendCard(_ advisory: WeatherAdvisory) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(advisory.title)燈號標準")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ForEach(advisory.lampCriteriaLegend) { item in
+                let active = advisory.lamp == item.lamp
+                let color = lampColor(item.lamp)
+                HStack(alignment: .top, spacing: 6) {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(color)
+                        .frame(width: 4, height: 13)
+                        .padding(.top, 1)
+                    Text(item.lamp.label)
+                        .font(.caption2.weight(active ? .semibold : .medium))
+                        .foregroundStyle(active ? .primary : .secondary)
+                        .fixedSize()
+                    Text(item.description)
+                        .font(.caption2)
+                        .foregroundStyle(active ? .primary : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(active ? color.opacity(colorScheme == .dark ? 0.20 : 0.13) : .clear)
+                )
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(colorScheme == .dark ? Color(white: 0.15) : Color(white: 0.99))
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.5 : 0.2), radius: 8, y: 3)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.12), lineWidth: 0.5)
+        )
     }
 
     private func lampColor(_ lamp: WeatherAdvisory.AlertLamp) -> Color {
