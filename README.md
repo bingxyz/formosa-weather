@@ -17,14 +17,20 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/weather-panel.png" alt="天氣面板" width="44%" valign="top" />
-  <img src="docs/images/settings.png" alt="設定視窗" width="52%" valign="top" />
+  <img src="docs/images/weather-panel.png" alt="深色模式天氣面板" width="46%" valign="top" />
+  <img src="docs/images/weather-panel-light.png" alt="淺色模式天氣面板" width="46%" valign="top" />
+</p>
+
+<p align="center">
+  <img src="docs/images/settings.png" alt="設定視窗" width="44%" valign="top" />
+  <img src="docs/images/request-statistics.png" alt="請求統計視窗" width="48%" valign="top" />
 </p>
 
 ## ✨ 特色
 
-- 🌤️ **選單列原生體驗**：左鍵開天氣面板、右鍵快速操作；支援小數點氣溫、圖示配色（預設／彩色）、自訂文字顏色與登入時啟動。
-- 📊 **測站實測與互動預報**：上方顯示附近測站實測與體感溫度（含站名、距離與觀測時間），下方支援 6 / 12 / 24 小時趨勢圖，滑鼠懸停（含觸控板震動回饋）即可檢視逐時氣溫、體感與降雨機率。
+- 🌤️ **選單列原生體驗**：左鍵開天氣面板、右鍵快速操作（含本機 API 請求統計）；支援小數點氣溫、圖示配色（預設／彩色）、自訂文字顏色、氣象特報圓點與登入時啟動。
+- ⚠️ **氣象警特報警示**：整合一般警特報與低溫／高溫燈號（紅／橙／黃），有特報時自動於面板頂部顯示可展開警示與燈號分級標準，平時不佔版面。
+- 📊 **測站實測與互動預報**：上方顯示附近測站實測、體感溫度、當日極值、風向、累積雨量與紫外線（含鄰近測站備援與即時懸停細節）；下方支援 6 / 12 / 24 小時趨勢圖，滑鼠懸停（含觸控板震動回饋）即可檢視逐時氣溫、體感與降雨機率。
 - 📅 **七日預報互動選日**：點選任一天直接在下方切換該日預報，不重新呼叫 API；前 3 日顯示當日趨勢圖，第 4–7 日依原始 12 小時時段顯示。
 - 🗺️ **全台 368 鄉鎮市區＋本機離線定位**：內建全台地區清單與行政區界線，定位完全在裝置端比對、不外傳座標，並於啟動與 Mac 喚醒時自動偵測位置變更並更新天氣。
 
@@ -58,8 +64,8 @@ open "build/Formosa Weather.app"
 
 ## 🔒 隱私與資料來源
 
-- **隱私**：API Key 僅存於本機 macOS 鑰匙圈，僅以 HTTPS 傳給中央氣象署；定位座標只用於本次執行的本機選站；啟動或手動檢查更新時僅連線至 GitHub Releases API 比對版本號，不傳送個人資料。
-- **氣象資料**：[中央氣象署開放資料平臺](https://opendata.cwa.gov.tw/)（`O-A0003-001`、`O-A0001-001`、`F-D0047-*`）。
+- **隱私**：API Key 僅存於本機 macOS 鑰匙圈，僅以 HTTPS 傳給中央氣象署；定位座標只用於本次執行的本機選站；API 請求統計僅保留於本機，不記錄金鑰與定位資訊；啟動或手動檢查更新時僅連線至 GitHub Releases API 比對版本號，不傳送個人資料。
+- **氣象資料**：[中央氣象署開放資料平臺](https://opendata.cwa.gov.tw/)（`O-A0003-001`、`O-A0001-001`、`F-D0047-*`、`W-C0033-002`、`W-C0033-004`、`W-C0033-005`）。
 - **行政區與界線圖資**：[中央氣象署 368 鄉鎮資料集](https://data.gov.tw/dataset/9309)、[內政部國土測繪中心鄉鎮市區界線](https://data.gov.tw/dataset/7441)（皆依[政府資料開放授權條款第 1 版](https://data.gov.tw/license)使用）。
 
 <details>
