@@ -335,7 +335,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.setContentSize(NSSize(width: 520, height: 620))
-            window.contentMinSize = NSSize(width: 460, height: 520)
+            window.contentMinSize = NSSize(width: 460, height: 420)
             window.center()
             statisticsWindow = window
         }

@@ -7,16 +7,18 @@ struct RequestStatisticsView: View {
 
     var body: some View {
         let bucket = statistics.bucket(for: scope)
-        VStack(alignment: .leading, spacing: 14) {
-            headerRow(bucket: bucket)
-            summaryCards(bucket: bucket)
-            cacheAndTrafficCard(bucket: bucket)
-            datasetBreakdownSection(bucket: bucket)
-            recentRecordsSection(bucket: bucket)
-            footerNote
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                headerRow(bucket: bucket)
+                summaryCards(bucket: bucket)
+                cacheAndTrafficCard(bucket: bucket)
+                datasetBreakdownSection(bucket: bucket)
+                recentRecordsSection(bucket: bucket)
+                footerNote
+            }
+            .padding(18)
         }
-        .padding(18)
-        .frame(minWidth: 460, idealWidth: 520, minHeight: 520, idealHeight: 620)
+        .frame(minWidth: 460, idealWidth: 520, minHeight: 420, idealHeight: 620)
     }
 
     private func headerRow(bucket: RequestStatistics.Bucket) -> some View {
@@ -196,39 +198,36 @@ struct RequestStatisticsView: View {
                     Text("尚無請求紀錄")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 110)
+                        .frame(maxWidth: .infinity, minHeight: 88)
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(bucket.recentRecords) { record in
-                                HStack(spacing: 8) {
-                                    Text(recordTimeText(record.timestamp))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 64, alignment: .leading)
-                                    Text(record.category.recordDisplayName)
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                        .help(record.datasetCode)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    outcomeBadge(record.outcome)
-                                        .frame(width: 62, alignment: .center)
-                                    Text(RequestStatistics.formatDuration(record.durationMs))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 58, alignment: .trailing)
-                                    Text(record.bytes.map(RequestStatistics.formatBytes) ?? "—")
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 64, alignment: .trailing)
-                                }
-                                .font(.caption.monospacedDigit())
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                if record.id != bucket.recentRecords.last?.id {
-                                    Divider().opacity(0.5)
-                                }
+                    LazyVStack(spacing: 0) {
+                        ForEach(bucket.recentRecords) { record in
+                            HStack(spacing: 8) {
+                                Text(recordTimeText(record.timestamp))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 64, alignment: .leading)
+                                Text(record.category.recordDisplayName)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .help(record.datasetCode)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                outcomeBadge(record.outcome)
+                                    .frame(width: 62, alignment: .center)
+                                Text(RequestStatistics.formatDuration(record.durationMs))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 58, alignment: .trailing)
+                                Text(record.bytes.map(RequestStatistics.formatBytes) ?? "—")
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 64, alignment: .trailing)
+                            }
+                            .font(.caption.monospacedDigit())
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            if record.id != bucket.recentRecords.last?.id {
+                                Divider().opacity(0.5)
                             }
                         }
                     }
-                    .frame(minHeight: 110, maxHeight: .infinity)
                 }
             }
             .background(cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
