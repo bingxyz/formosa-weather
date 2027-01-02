@@ -6,6 +6,7 @@ struct RequestEvent: Sendable, Equatable {
         case hourlyObservation
         case shortForecast
         case weeklyForecast
+        case weatherAdvisory
 
         var id: String { rawValue }
 
@@ -15,6 +16,7 @@ struct RequestEvent: Sendable, Equatable {
             case .hourlyObservation: "逐時氣象站"
             case .shortForecast: "短期預報"
             case .weeklyForecast: "七日預報"
+            case .weatherAdvisory: "天氣特報"
             }
         }
 
@@ -24,6 +26,7 @@ struct RequestEvent: Sendable, Equatable {
             case .hourlyObservation: "O-A0001-001"
             case .shortForecast: "鄉鎮市區預報"
             case .weeklyForecast: "鄉鎮市區預報"
+            case .weatherAdvisory: "W-C0033-002"
             }
         }
 

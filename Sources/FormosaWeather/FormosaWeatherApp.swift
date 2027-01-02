@@ -133,10 +133,17 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         refreshItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
         menu.addItem(refreshItem)
 
+        menu.addItem(.separator())
+
         let settingsItem = NSMenuItem(title: "設定…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settingsItem.target = self
         settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         menu.addItem(settingsItem)
+
+        let statisticsItem = NSMenuItem(title: "請求統計…", action: #selector(openRequestStatisticsFromMenu), keyEquivalent: "")
+        statisticsItem.target = self
+        statisticsItem.image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: nil)
+        menu.addItem(statisticsItem)
 
         menu.addItem(.separator())
 
@@ -185,6 +192,10 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     @objc private func openSettingsFromMenu() {
         showSettings()
+    }
+
+    @objc private func openRequestStatisticsFromMenu() {
+        showRequestStatistics()
     }
 
     @objc private func checkForUpdatesFromMenu() {
@@ -322,6 +333,7 @@ private struct WeatherPanel: View {
     @State private var selectedForecastDate: Date?
     @State private var isHoveringSourceLink = false
     @State private var activeObservationTooltip: ObservationTooltip?
+    @State private var showingAdvisories = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -395,6 +407,10 @@ private struct WeatherPanel: View {
                 .accessibilityLabel("設定")
             }
 
+            if !model.advisories.isEmpty {
+                advisoryBanner(model.advisories)
+            }
+
             if let observation = model.observation {
                 observationDetails(observation)
                     .padding(.horizontal, 12)
@@ -456,6 +472,181 @@ private struct WeatherPanel: View {
                     }
                 }
             }
+        }
+    }
+
+    private func advisoryBanner(_ advisories: [WeatherAdvisory]) -> some View {
+        let primary = advisories[0]
+        let tint = advisoryColor(for: primary)
+        let extraCount = advisories.count - 1
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    showingAdvisories.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: primary.symbolName)
+                        .foregroundStyle(tint)
+                        .font(.callout.weight(.semibold))
+                    Text(primary.title)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let lamp = primary.lamp {
+                        advisoryLampBadge(lamp)
+                    }
+                    if extraCount > 0 {
+                        Text("+\(extraCount)")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(tint)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(tint.opacity(colorScheme == .dark ? 0.22 : 0.14), in: Capsule())
+                    }
+                    Spacer(minLength: 4)
+                    if let endTime = primary.endTime, !showingAdvisories {
+                        Text("至 \(observationTime(endTime))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: showingAdvisories ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showingAdvisories {
+                Divider().opacity(0.6)
+                VStack(alignment: .leading, spacing: 10) {
+                    if advisories.count == 1, let advisory = advisories.first {
+                        VStack(alignment: .leading, spacing: 5) {
+                            if let range = advisoryTimeRange(advisory) {
+                                Text("有效時間：\(range)")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            if let content = advisory.content {
+                                Text(content)
+                                    .font(.caption)
+                                    .foregroundStyle(.primary.opacity(0.9))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    } else {
+                        ForEach(advisories) { advisory in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .center, spacing: 6) {
+                                    Image(systemName: advisory.symbolName)
+                                        .font(.caption)
+                                        .foregroundStyle(advisoryColor(for: advisory))
+                                    Text(advisory.title)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    if let lamp = advisory.lamp {
+                                        advisoryLampBadge(lamp)
+                                    }
+                                    Spacer(minLength: 4)
+                                    if let range = advisoryTimeRange(advisory) {
+                                        Text(range)
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                if let content = advisory.content {
+                                    Text(content)
+                                        .font(.caption)
+                                        .foregroundStyle(.primary.opacity(0.9))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            if advisory.id != advisories.last?.id {
+                                Divider().opacity(0.4)
+                            }
+                        }
+                    }
+                    Link(destination: URL(string: "https://www.cwa.gov.tw/V8/C/P/Warning/FIFOWS.html")!) {
+                        HStack(spacing: 3) {
+                            Text("前往氣象署警特報")
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 9, weight: .medium))
+                        }
+                        .font(.caption2)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(tint.opacity(colorScheme == .dark ? 0.16 : 0.10))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(tint.opacity(colorScheme == .dark ? 0.40 : 0.28), lineWidth: 0.75)
+        )
+        .onChange(of: model.region.id) { _ in
+            showingAdvisories = false
+        }
+    }
+
+    private func advisoryLampBadge(_ lamp: WeatherAdvisory.AlertLamp) -> some View {
+        let color = lampColor(lamp)
+        return HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(color)
+                .frame(width: 3.5, height: 11)
+            Text(lamp.label)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(color.opacity(colorScheme == .dark ? 0.20 : 0.14), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+
+    private func lampColor(_ lamp: WeatherAdvisory.AlertLamp) -> Color {
+        switch lamp {
+        case .red:
+            colorScheme == .dark ? Color(red: 1.0, green: 0.36, blue: 0.36) : Color(red: 0.84, green: 0.12, blue: 0.12)
+        case .orange:
+            colorScheme == .dark ? .orange : Color(red: 0.88, green: 0.42, blue: 0.02)
+        case .yellow:
+            colorScheme == .dark ? Color(red: 0.96, green: 0.82, blue: 0.20) : Color(red: 0.78, green: 0.62, blue: 0.0)
+        }
+    }
+
+    private func advisoryColor(for advisory: WeatherAdvisory) -> Color {
+        if let lamp = advisory.lamp {
+            return lampColor(lamp)
+        }
+        if advisory.title.contains("低溫") || advisory.phenomena?.contains("低溫") == true {
+            return colorScheme == .dark ? Color(red: 0.32, green: 0.68, blue: 1.0) : Color(red: 0.05, green: 0.40, blue: 0.84)
+        }
+        switch advisory.severity {
+        case .extreme:
+            return colorScheme == .dark ? Color(red: 1.0, green: 0.38, blue: 0.38) : Color(red: 0.82, green: 0.14, blue: 0.14)
+        case .warning:
+            return colorScheme == .dark ? .orange : Color(red: 0.84, green: 0.38, blue: 0.04)
+        case .advisory:
+            return colorScheme == .dark ? Color(red: 0.98, green: 0.74, blue: 0.22) : Color(red: 0.76, green: 0.46, blue: 0.0)
+        }
+    }
+
+    private func advisoryTimeRange(_ advisory: WeatherAdvisory) -> String? {
+        switch (advisory.startTime, advisory.endTime) {
+        case let (start?, end?):
+            return "\(observationTime(start)) – \(observationTime(end))"
+        case let (nil, end?):
+            return "有效至 \(observationTime(end))"
+        case let (start?, nil):
+            return "\(observationTime(start)) 起"
+        case (nil, nil):
+            return nil
         }
     }
 

@@ -13,6 +13,7 @@ final class WeatherModel: ObservableObject {
     let locationRequest = CurrentLocationRequest()
     let requestStatistics = RequestStatistics()
     @Published private(set) var observation: Observation?
+    @Published private(set) var advisories: [WeatherAdvisory] = []
     @Published private(set) var forecast: ShortForecast?
     @Published private(set) var forecastError: WeatherError?
     @Published private(set) var weeklyForecast: WeeklyForecast?
@@ -139,6 +140,7 @@ final class WeatherModel: ObservableObject {
         guard next != selection else { return }
         selection = next
         observation = nil
+        advisories = []
         setDisplayedForecast(forecastCache[next.region.id])
         setDisplayedWeek(weeklyForecastCache[next.region.id])
         if apiKey != nil {
@@ -198,6 +200,7 @@ final class WeatherModel: ObservableObject {
         isKeyVerified = false
         canImportLegacyKey = false
         observation = nil
+        advisories = []
         forecast = nil
         forecastError = nil
         forecastCache.removeAll()
@@ -264,13 +267,28 @@ final class WeatherModel: ObservableObject {
         var bypassCache = bypassObservationCache
         while true {
             let target = selection
+            let shouldBypassCache = bypassCache
             async let forecastUpdate: Void = updateForecast(using: key, for: target.region)
             async let weekUpdate: Void = updateWeeklyForecast(using: key, for: target.region)
-            await fetchObservation(using: key, for: target, bypassCache: bypassCache)
+            async let advisoryUpdate: Void = updateAdvisories(using: key, for: target.region, bypassCache: shouldBypassCache)
+            await fetchObservation(using: key, for: target, bypassCache: shouldBypassCache)
             await forecastUpdate
             await weekUpdate
+            await advisoryUpdate
             guard target != selection, apiKey != nil, rateLimitUntil.map({ $0 <= .now }) ?? true else { return }
             bypassCache = false
+        }
+    }
+
+    private func updateAdvisories(using key: String, for target: WeatherRegion, bypassCache: Bool) async {
+        do {
+            let latest = try await client.advisories(key: key, county: target.county, bypassCache: bypassCache)
+            if target == region {
+                advisories = latest
+            }
+        } catch {
+            // Advisories are supplementary; fail silently without disturbing primary weather data.
+            logger.info("Advisory refresh skipped: \(error.localizedDescription, privacy: .public)")
         }
     }
 

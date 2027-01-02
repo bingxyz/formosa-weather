@@ -42,6 +42,7 @@ enum WeatherError: LocalizedError, Equatable {
 actor CWAClient {
     private let session: URLSession
     private var observationData: [ObservationDataset: (data: Data, fetchedAt: Date)] = [:]
+    private var advisoryData: (data: Data, fetchedAt: Date)?
     private let onEvent: (@Sendable (RequestEvent) -> Void)?
 
     init(onEvent: (@Sendable (RequestEvent) -> Void)? = nil) {
@@ -60,6 +61,33 @@ actor CWAClient {
         } catch let error as WeatherError where error.permitsHourlyFallback {
             return try await fetch(.hourly, key: key, region: region, origin: origin, bypassCache: bypassCache)
         }
+    }
+
+    func advisories(key: String, county: String, bypassCache: Bool = false) async throws -> [WeatherAdvisory] {
+        let now = Date.now
+        let lifetime: TimeInterval = 600
+        if let cached = advisoryData, !bypassCache,
+           (0..<lifetime).contains(now.timeIntervalSince(cached.fetchedAt)) {
+            let started = Date.now
+            let parsed = try Self.parseAdvisories(cached.data, county: county, now: .now)
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .weatherAdvisory,
+                datasetCode: "W-C0033-002",
+                outcome: .cacheHit,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            return parsed
+        }
+        let data = try await responseData(
+            dataset: "W-C0033-002",
+            category: .weatherAdvisory,
+            key: key
+        )
+        advisoryData = (data, .now)
+        return try Self.parseAdvisories(data, county: county, now: .now)
     }
 
     private func fetch(
