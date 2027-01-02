@@ -178,4 +178,79 @@ struct WeatherAdvisoryTests {
         let yunlin = try CWAClient.parseAdvisories(data, county: "雲林縣", now: now)
         #expect(yunlin.first?.lamp == .yellow)
     }
+
+    @Test func parsesCAPColdSurgeAdvisoriesByDistrictAndFiltersPastOrCancelled() throws {
+        let payload: [String: Any] = [
+            "success": "true",
+            "records": [
+                "info": [
+                    [
+                        "language": "zh-TW",
+                        "event": "低溫",
+                        "urgency": "Future",
+                        "effective": "2027-01-02T10:49:00+08:00",
+                        "onset": "2027-01-02T10:48:00+08:00",
+                        "expires": "2027-01-03T13:00:00+08:00",
+                        "headline": "低溫特報",
+                        "description": "桃園以北及宜蘭有持續10度左右氣溫。",
+                        "web": "https://www.cwa.gov.tw/V8/C/P/Warning/W28.html",
+                        "parameter": [
+                            ["valueName": "alert_title", "value": "低溫特報"],
+                            ["valueName": "severity_level", "value": "低溫橙色燈號2"],
+                            ["valueName": "alert_color", "value": "橙色"]
+                        ],
+                        "area": [
+                            ["areaDesc": "新北市五股區"]
+                        ]
+                    ],
+                    [
+                        "language": "zh-TW",
+                        "event": "低溫",
+                        "urgency": "Future",
+                        "effective": "2027-01-02T10:49:00+08:00",
+                        "onset": "2027-01-02T10:48:00+08:00",
+                        "expires": "2027-01-03T13:00:00+08:00",
+                        "headline": "低溫特報",
+                        "description": "新竹至高雄及金門有10度以下氣溫發生的機率。",
+                        "web": "https://www.cwa.gov.tw/V8/C/P/Warning/W28.html",
+                        "parameter": [
+                            ["valueName": "alert_title", "value": "低溫特報"],
+                            ["valueName": "severity_level", "value": "低溫黃色燈號"],
+                            ["valueName": "alert_color", "value": "黃色"]
+                        ],
+                        "area": [
+                            ["areaDesc": "雲林縣斗南鎮"]
+                        ]
+                    ],
+                    [
+                        "language": "zh-TW",
+                        "event": "降雨",
+                        "urgency": "Past",
+                        "effective": "2026-12-30T07:35:00+08:00",
+                        "expires": "2027-01-03T13:00:00+08:00",
+                        "headline": "解除大雨特報",
+                        "description": "解除大雨特報。",
+                        "area": [
+                            ["areaDesc": "雲林縣斗南鎮"]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+
+        let data = try JSONSerialization.data(withJSONObject: payload)
+
+        let dounan = try CWAClient.parseCAPAdvisories(data, county: "雲林縣", district: "斗南鎮", now: now)
+        #expect(dounan.count == 1)
+        #expect(dounan[0].title == "低溫特報")
+        #expect(dounan[0].lamp == .yellow)
+        #expect(dounan[0].webURL?.absoluteString == "https://www.cwa.gov.tw/V8/C/P/Warning/W28.html")
+
+        // Another district in Yunlin not listed in CAP areas should not match.
+        let kouhu = try CWAClient.parseCAPAdvisories(data, county: "雲林縣", district: "口湖鄉", now: now)
+        #expect(kouhu.isEmpty)
+
+        let wugu = try CWAClient.parseCAPAdvisories(data, county: "新北市", district: "五股區", now: now)
+        #expect(wugu.first?.lamp == .orange)
+    }
 }

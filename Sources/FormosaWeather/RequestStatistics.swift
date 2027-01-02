@@ -26,7 +26,7 @@ struct RequestEvent: Sendable, Equatable {
             case .hourlyObservation: "O-A0001-001"
             case .shortForecast: "鄉鎮市區預報"
             case .weeklyForecast: "鄉鎮市區預報"
-            case .weatherAdvisory: "W-C0033-002"
+            case .weatherAdvisory: "W-C0033-002/004/005"
             }
         }
 

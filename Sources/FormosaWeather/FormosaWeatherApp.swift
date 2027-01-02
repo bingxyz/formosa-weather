@@ -488,7 +488,7 @@ private struct WeatherPanel: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: primary.symbolName)
-                        .foregroundStyle(tint)
+                        .foregroundStyle(advisoryIconColor(for: primary))
                         .font(.callout.weight(.semibold))
                     Text(primary.title)
                         .font(.callout.weight(.semibold))
@@ -499,11 +499,11 @@ private struct WeatherPanel: View {
                     }
                     if extraCount > 0 {
                         Text("+\(extraCount)")
-                            .font(.caption2.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(tint)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(tint.opacity(colorScheme == .dark ? 0.22 : 0.14), in: Capsule())
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.09), in: Capsule())
                     }
                     Spacer(minLength: 4)
                     if let endTime = primary.endTime, !showingAdvisories {
@@ -542,7 +542,7 @@ private struct WeatherPanel: View {
                                 HStack(alignment: .center, spacing: 6) {
                                     Image(systemName: advisory.symbolName)
                                         .font(.caption)
-                                        .foregroundStyle(advisoryColor(for: advisory))
+                                        .foregroundStyle(advisoryIconColor(for: advisory))
                                     Text(advisory.title)
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.primary)
@@ -568,7 +568,7 @@ private struct WeatherPanel: View {
                             }
                         }
                     }
-                    Link(destination: URL(string: "https://www.cwa.gov.tw/V8/C/P/Warning/FIFOWS.html")!) {
+                    Link(destination: primary.webURL ?? URL(string: "https://www.cwa.gov.tw/V8/C/P/Warning/FIFOWS.html")!) {
                         HStack(spacing: 3) {
                             Text("前往氣象署警特報")
                             Image(systemName: "arrow.up.right")
@@ -618,6 +618,32 @@ private struct WeatherPanel: View {
         case .yellow:
             colorScheme == .dark ? Color(red: 0.96, green: 0.82, blue: 0.20) : Color(red: 0.78, green: 0.62, blue: 0.0)
         }
+    }
+
+    private func advisoryIconColor(for advisory: WeatherAdvisory) -> Color {
+        let combined = "\(advisory.title) \(advisory.phenomena ?? "")"
+        if combined.contains("颱風") {
+            return colorScheme == .dark ? Color(red: 1.0, green: 0.38, blue: 0.38) : Color(red: 0.84, green: 0.14, blue: 0.14)
+        }
+        if combined.contains("雷") {
+            return colorScheme == .dark ? Color(red: 0.68, green: 0.50, blue: 1.0) : Color(red: 0.50, green: 0.30, blue: 0.86)
+        }
+        if combined.contains("雨") {
+            return colorScheme == .dark ? Color(red: 0.32, green: 0.66, blue: 1.0) : Color(red: 0.08, green: 0.44, blue: 0.92)
+        }
+        if combined.contains("低溫") || combined.contains("寒") {
+            return colorScheme == .dark ? Color(red: 0.36, green: 0.72, blue: 1.0) : Color(red: 0.12, green: 0.50, blue: 0.95)
+        }
+        if combined.contains("高溫") {
+            return colorScheme == .dark ? .orange : Color(red: 0.88, green: 0.42, blue: 0.04)
+        }
+        if combined.contains("強風") || combined.contains("風") {
+            return colorScheme == .dark ? Color(red: 0.58, green: 0.72, blue: 0.76) : Color(red: 0.30, green: 0.43, blue: 0.48)
+        }
+        if combined.contains("霧") {
+            return colorScheme == .dark ? Color(red: 0.68, green: 0.70, blue: 0.74) : Color(red: 0.46, green: 0.48, blue: 0.52)
+        }
+        return advisoryColor(for: advisory)
     }
 
     private func advisoryColor(for advisory: WeatherAdvisory) -> Color {

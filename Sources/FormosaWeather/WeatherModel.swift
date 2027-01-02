@@ -281,14 +281,9 @@ final class WeatherModel: ObservableObject {
     }
 
     private func updateAdvisories(using key: String, for target: WeatherRegion, bypassCache: Bool) async {
-        do {
-            let latest = try await client.advisories(key: key, county: target.county, bypassCache: bypassCache)
-            if target == region {
-                advisories = latest
-            }
-        } catch {
-            // Advisories are supplementary; fail silently without disturbing primary weather data.
-            logger.info("Advisory refresh skipped: \(error.localizedDescription, privacy: .public)")
+        let latest = await client.advisories(key: key, region: target, bypassCache: bypassCache)
+        if target == region {
+            advisories = latest
         }
     }
 

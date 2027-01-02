@@ -42,7 +42,7 @@ enum WeatherError: LocalizedError, Equatable {
 actor CWAClient {
     private let session: URLSession
     private var observationData: [ObservationDataset: (data: Data, fetchedAt: Date)] = [:]
-    private var advisoryData: (data: Data, fetchedAt: Date)?
+    private var advisoryCache: [String: (data: Data, fetchedAt: Date)] = [:]
     private let onEvent: (@Sendable (RequestEvent) -> Void)?
 
     init(onEvent: (@Sendable (RequestEvent) -> Void)? = nil) {
@@ -63,31 +63,51 @@ actor CWAClient {
         }
     }
 
-    func advisories(key: String, county: String, bypassCache: Bool = false) async throws -> [WeatherAdvisory] {
+    func advisories(key: String, region: WeatherRegion, bypassCache: Bool = false) async -> [WeatherAdvisory] {
+        let general = await fetchAdvisoryDataset("W-C0033-002", key: key, bypassCache: bypassCache) { data in
+            try Self.parseAdvisories(data, county: region.county, now: .now)
+        }
+        let coldSurge = await fetchAdvisoryDataset("W-C0033-004", key: key, bypassCache: bypassCache) { data in
+            try Self.parseCAPAdvisories(data, county: region.county, district: region.district, now: .now)
+        }
+        let heat = await fetchAdvisoryDataset("W-C0033-005", key: key, bypassCache: bypassCache) { data in
+            try Self.parseCAPAdvisories(data, county: region.county, district: region.district, now: .now)
+        }
+        return Self.mergeAdvisories([general, coldSurge, heat])
+    }
+
+    private func fetchAdvisoryDataset(
+        _ dataset: String,
+        key: String,
+        bypassCache: Bool,
+        parse: (Data) throws -> [WeatherAdvisory]
+    ) async -> [WeatherAdvisory] {
         let now = Date.now
         let lifetime: TimeInterval = 600
-        if let cached = advisoryData, !bypassCache,
+        if let cached = advisoryCache[dataset], !bypassCache,
            (0..<lifetime).contains(now.timeIntervalSince(cached.fetchedAt)) {
             let started = Date.now
-            let parsed = try Self.parseAdvisories(cached.data, county: county, now: .now)
+            let parsed = (try? parse(cached.data)) ?? []
             let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
             onEvent?(RequestEvent(
                 timestamp: .now,
                 category: .weatherAdvisory,
-                datasetCode: "W-C0033-002",
+                datasetCode: dataset,
                 outcome: .cacheHit,
                 durationMs: elapsedMs,
                 bytes: nil
             ))
             return parsed
         }
-        let data = try await responseData(
-            dataset: "W-C0033-002",
+        guard let data = try? await responseData(
+            dataset: dataset,
             category: .weatherAdvisory,
             key: key
-        )
-        advisoryData = (data, .now)
-        return try Self.parseAdvisories(data, county: county, now: .now)
+        ) else {
+            return (advisoryCache[dataset].flatMap { try? parse($0.data) }) ?? []
+        }
+        advisoryCache[dataset] = (data, .now)
+        return (try? parse(data)) ?? []
     }
 
     private func fetch(

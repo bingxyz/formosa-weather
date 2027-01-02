@@ -47,6 +47,33 @@ struct WeatherAdvisory: Identifiable, Sendable, Equatable {
     let startTime: Date?
     let endTime: Date?
     let affectedAreas: [String]
+    let webURL: URL?
+
+    init(
+        id: String,
+        title: String,
+        phenomena: String?,
+        significance: String?,
+        lamp: AlertLamp?,
+        content: String?,
+        issueTime: Date?,
+        startTime: Date?,
+        endTime: Date?,
+        affectedAreas: [String],
+        webURL: URL? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.phenomena = phenomena
+        self.significance = significance
+        self.lamp = lamp
+        self.content = content
+        self.issueTime = issueTime
+        self.startTime = startTime
+        self.endTime = endTime
+        self.affectedAreas = affectedAreas
+        self.webURL = webURL
+    }
 
     var severity: Severity {
         if lamp == .red { return .extreme }
@@ -64,9 +91,10 @@ struct WeatherAdvisory: Identifiable, Sendable, Equatable {
     var symbolName: String {
         let combined = "\(title) \(phenomena ?? "")"
         if combined.contains("颱風") { return "hurricane" }
+        if combined.contains("雷") { return "cloud.bolt.rain.fill" }
         if combined.contains("雨") { return "cloud.heavyrain.fill" }
         if combined.contains("低溫") || combined.contains("寒") { return "snowflake" }
-        if combined.contains("高溫") { return "sun.max.fill" }
+        if combined.contains("高溫") { return "thermometer.sun.fill" }
         if combined.contains("強風") || combined.contains("風") { return "wind" }
         if combined.contains("霧") { return "cloud.fog.fill" }
         return "exclamationmark.triangle.fill"
@@ -211,10 +239,95 @@ extension CWAClient {
             }
         }
 
+        return mergeAdvisories([results])
+    }
+
+    static func parseCAPAdvisories(
+        _ data: Data, county: String, district: String, now: Date
+    ) throws -> [WeatherAdvisory] {
+        guard let response = try? JSONDecoder().decode(CAPAdvisoryResponse.self, from: data),
+              response.success == "true" else {
+            throw WeatherError.invalidResponse
+        }
+
+        let clock = AdvisoryClock()
+        let normalizedCounty = WeatherAdvisory.normalizeCounty(county)
+        let normalizedDistrict = district.trimmingCharacters(in: .whitespacesAndNewlines)
+        var results: [WeatherAdvisory] = []
+
+        for info in response.records.info?.values ?? [] {
+            if let language = info.language?.trimmedNonEmpty, !language.lowercased().contains("zh") {
+                continue
+            }
+            if info.urgency?.caseInsensitiveCompare("Past") == .orderedSame {
+                continue
+            }
+            let headline = info.headline?.trimmedNonEmpty
+            if let headline, headline.contains("解除") {
+                continue
+            }
+
+            let startTime = clock.date(info.onset) ?? clock.date(info.effective)
+            let endTime = clock.date(info.expires)
+            if let endTime, endTime <= now {
+                continue
+            }
+
+            let areaNames = (info.area?.values ?? []).compactMap(\.areaDesc?.trimmedNonEmpty)
+            let matchesRegion = areaNames.contains { rawArea in
+                let area = WeatherAdvisory.normalizeCounty(rawArea)
+                if area.hasPrefix(normalizedCounty), area.count > normalizedCounty.count, !normalizedDistrict.isEmpty {
+                    let remainder = String(area.dropFirst(normalizedCounty.count))
+                    if remainder.hasSuffix("區") || remainder.hasSuffix("鎮") || remainder.hasSuffix("鄉") || remainder.hasSuffix("市") {
+                        return remainder == normalizedDistrict
+                    }
+                }
+                return WeatherAdvisory.area(area, matchesNormalizedCounty: normalizedCounty)
+            }
+            guard matchesRegion else { continue }
+
+            let params = info.parameter?.values ?? []
+            let paramValue: (String) -> String? = { name in
+                params.first { $0.valueName == name }?.value?.trimmedNonEmpty
+            }
+
+            let title = paramValue("alert_title") ?? headline ?? info.event?.trimmedNonEmpty
+            guard let title else { continue }
+
+            let lamp = WeatherAdvisory.AlertLamp.detect(in: paramValue("severity_level"))
+                ?? Self.lampFromColorName(paramValue("alert_color"))
+                ?? WeatherAdvisory.AlertLamp.detect(in: headline)
+
+            let description = info.description?.cleanedAdvisoryContent
+            let webURL = info.web?.trimmedNonEmpty.flatMap(URL.init(string:))
+            let issueTime = clock.date(info.effective) ?? startTime
+            let idBase = "cap-\(title)-\(lamp?.rawValue ?? -1)-\(issueTime?.timeIntervalSince1970 ?? 0)-\(endTime?.timeIntervalSince1970 ?? 0)"
+
+            results.append(WeatherAdvisory(
+                id: idBase,
+                title: title,
+                phenomena: info.event?.trimmedNonEmpty,
+                significance: paramValue("severity_level"),
+                lamp: lamp,
+                content: description,
+                issueTime: issueTime,
+                startTime: startTime,
+                endTime: endTime,
+                affectedAreas: areaNames,
+                webURL: webURL
+            ))
+        }
+
+        return mergeAdvisories([results])
+    }
+
+    static func mergeAdvisories(_ lists: [[WeatherAdvisory]]) -> [WeatherAdvisory] {
         var uniqueByTitle: [String: WeatherAdvisory] = [:]
-        for item in results {
+        for item in lists.joined() {
             if let existing = uniqueByTitle[item.title] {
-                if (item.issueTime ?? .distantPast) > (existing.issueTime ?? .distantPast) {
+                let itemRank = (item.lamp?.rawValue ?? -1, item.webURL != nil ? 1 : 0, item.issueTime ?? .distantPast)
+                let existingRank = (existing.lamp?.rawValue ?? -1, existing.webURL != nil ? 1 : 0, existing.issueTime ?? .distantPast)
+                if itemRank > existingRank {
                     uniqueByTitle[item.title] = item
                 }
             } else {
@@ -226,6 +339,14 @@ extension CWAClient {
             if $0.issueTime != $1.issueTime { return ($0.issueTime ?? .distantPast) > ($1.issueTime ?? .distantPast) }
             return $0.title < $1.title
         }
+    }
+
+    private static func lampFromColorName(_ color: String?) -> WeatherAdvisory.AlertLamp? {
+        guard let color else { return nil }
+        if color.contains("紅") { return .red }
+        if color.contains("橙") || color.contains("橘") { return .orange }
+        if color.contains("黃") { return .yellow }
+        return nil
     }
 
     private static func detectLamp(in content: String, normalizedCounty: String) -> WeatherAdvisory.AlertLamp? {
@@ -394,6 +515,38 @@ private struct AdvisoryResponse: Decodable {
 
     struct AreaLocation: Decodable {
         let locationName: String?
+    }
+}
+
+private struct CAPAdvisoryResponse: Decodable {
+    let success: String
+    let records: Records
+
+    struct Records: Decodable {
+        let info: OneOrMany<Info>?
+    }
+
+    struct Info: Decodable {
+        let language: String?
+        let event: String?
+        let urgency: String?
+        let effective: String?
+        let onset: String?
+        let expires: String?
+        let headline: String?
+        let description: String?
+        let web: String?
+        let parameter: OneOrMany<Parameter>?
+        let area: OneOrMany<Area>?
+    }
+
+    struct Parameter: Decodable {
+        let valueName: String?
+        let value: String?
+    }
+
+    struct Area: Decodable {
+        let areaDesc: String?
     }
 }
 
