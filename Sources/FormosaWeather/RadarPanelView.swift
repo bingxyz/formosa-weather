@@ -304,8 +304,40 @@ struct RadarPanelView: View {
                 .buttonStyle(.plain)
             }
             Spacer()
-            if activeImagery != nil {
-                zoomControls
+            if let imagery = activeImagery {
+                HStack(spacing: 4) {
+                    zoomControls
+                    Button {
+                        let targetPoint = model.selection.location ?? model.region.referencePoint
+                        let normalized = imagery.option.supportsLocationMarker
+                            ? imagery.bounds?.normalizedPoint(for: targetPoint)
+                            : nil
+                        ImageLightboxController.shared.present(
+                            ImageLightboxItem(
+                                title: "\(currentKind.title)・\(imagery.option.title)",
+                                subtitle: "\(clockText(imagery.date)) 觀測",
+                                imageData: imagery.imageData,
+                                cacheKey: "\(imagery.option.rawValue)-\(imagery.date.timeIntervalSince1970)-\(imagery.imageData.count)",
+                                markerNormalizedPoint: normalized,
+                                markerLabel: model.region.name,
+                                webURL: currentKind.webURL
+                            )
+                        )
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.caption2.weight(.semibold))
+                            .frame(width: 22, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                    )
+                    .help("全螢幕預覽")
+                    .accessibilityLabel("全螢幕預覽\(currentKind.title)")
+                }
             }
         }
     }

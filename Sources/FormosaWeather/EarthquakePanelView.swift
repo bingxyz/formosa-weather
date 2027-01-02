@@ -420,8 +420,36 @@ struct EarthquakePanelView: View {
 
             Spacer()
 
-            if model.selectedEarthquakeImage != nil {
-                zoomControls
+            if let report = selectedReport, let image = model.selectedEarthquakeImage {
+                HStack(spacing: 4) {
+                    zoomControls
+                    Button {
+                        ImageLightboxController.shared.present(
+                            ImageLightboxItem(
+                                title: "\(report.shortLocation)（規模 \(String(format: "%.1f", report.magnitude))）",
+                                subtitle: "\(clockText(report.originTime)) · 深度 \(String(format: "%.1f", report.depthKm)) km",
+                                imageData: image.data,
+                                cacheKey: "\(report.id)-\(image.url.absoluteString)",
+                                markerNormalizedPoint: nil,
+                                markerLabel: nil,
+                                webURL: report.webURL ?? model.earthquakeKind.webListURL
+                            )
+                        )
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.caption2.weight(.semibold))
+                            .frame(width: 22, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                    )
+                    .help("全螢幕預覽")
+                    .accessibilityLabel("全螢幕預覽地震報告圖")
+                }
             }
         }
         .font(.caption2)

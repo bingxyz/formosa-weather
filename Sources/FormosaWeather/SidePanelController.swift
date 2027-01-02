@@ -158,7 +158,7 @@ final class SidePanelController {
             }
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == 53, let self, self.isPinned {
+            if event.keyCode == 53, let self, self.isPinned, !ImageLightboxController.shared.isPresented {
                 self.closeImmediately()
                 return nil
             }
