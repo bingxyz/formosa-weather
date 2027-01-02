@@ -292,6 +292,7 @@ private struct WeatherPanel: View {
     @State private var selectedForecastDate: Date?
     @State private var isHoveringSourceLink = false
     @State private var activeObservationTooltip: ObservationTooltip?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -714,9 +715,9 @@ private struct WeatherPanel: View {
 
     private func uvColor(_ uv: Double) -> Color {
         switch uv {
-        case ..<3: .green
-        case ..<6: .yellow
-        case ..<8: .orange
+        case ..<3: colorScheme == .dark ? .green : Color(red: 0.12, green: 0.56, blue: 0.24)
+        case ..<6: colorScheme == .dark ? .yellow : Color(red: 0.82, green: 0.54, blue: 0.0)
+        case ..<8: colorScheme == .dark ? .orange : Color(red: 0.85, green: 0.40, blue: 0.04)
         case ..<11: .red
         default: .purple
         }

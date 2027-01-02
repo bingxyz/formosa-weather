@@ -17,6 +17,26 @@ struct ForecastPanel: View {
     private static let chartHeight: CGFloat = 140
     private static let detailContentHeight: CGFloat = 164
 
+    private var temperatureColor: Color {
+        colorScheme == .dark ? .orange : Color(red: 0.85, green: 0.40, blue: 0.04)
+    }
+
+    private var apparentLineColor: Color {
+        colorScheme == .dark
+            ? Color(red: 1.0, green: 0.76, blue: 0.48).opacity(0.72)
+            : Color(red: 0.54, green: 0.28, blue: 0.10).opacity(0.78)
+    }
+
+    private var apparentLegendColor: Color {
+        colorScheme == .dark
+            ? Color(red: 1.0, green: 0.76, blue: 0.48).opacity(0.82)
+            : Color(red: 0.54, green: 0.28, blue: 0.10).opacity(0.85)
+    }
+
+    private var rainColor: Color {
+        colorScheme == .dark ? .blue : Color(red: 0.05, green: 0.38, blue: 0.82)
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             if let selectedDate {
@@ -188,7 +208,7 @@ struct ForecastPanel: View {
             .frame(width: 72, alignment: .leading)
 
             WeatherSymbolImage(symbol: symbol, size: 16, weight: .medium, compactUnknown: true)
-                .foregroundStyle(symbol == "sun.max" ? Color.orange : Color.secondary)
+                .foregroundStyle(symbol == "sun.max" ? temperatureColor : Color.secondary)
                 .frame(width: 22)
                 .accessibilityHidden(true)
 
@@ -205,11 +225,11 @@ struct ForecastPanel: View {
                 HStack(spacing: 3) {
                     Image(systemName: "drop.fill")
                         .font(.caption2)
-                        .foregroundStyle(period.rain == nil ? Color.secondary : Color.blue)
+                        .foregroundStyle(period.rain == nil ? Color.secondary : rainColor)
                         .accessibilityHidden(true)
                     Text(rainText)
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(period.rain == nil ? Color.secondary : Color.blue)
+                        .foregroundStyle(period.rain == nil ? Color.secondary : rainColor)
                 }
             }
             .fixedSize()
@@ -238,13 +258,13 @@ struct ForecastPanel: View {
     private func legendRow(hasTemperature: Bool, hasApparent: Bool, hasRain: Bool) -> some View {
         HStack(spacing: 12) {
             if hasTemperature {
-                legend("氣溫", color: .orange)
+                legend("氣溫", color: temperatureColor)
             }
             if hasApparent {
-                dashedLegend("體感", color: .orange.opacity(0.55))
+                dashedLegend("體感", color: apparentLegendColor)
             }
             if hasRain {
-                legend("降雨機率（3 小時區間）", color: .blue)
+                legend("降雨機率（3 小時區間）", color: rainColor)
             }
         }
         .frame(maxWidth: .infinity)
@@ -335,7 +355,7 @@ struct ForecastPanel: View {
                             series: .value("時段", "apparent-\(index)")
                         )
                         .interpolationMethod(.linear)
-                        .foregroundStyle(Color.orange.opacity(0.42))
+                        .foregroundStyle(apparentLineColor)
                         .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                         .accessibilityHidden(true)
                     }
@@ -350,12 +370,12 @@ struct ForecastPanel: View {
                             series: .value("時段", "temp-\(index)")
                         )
                         .interpolationMethod(.linear)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(temperatureColor)
                         .accessibilityHidden(true)
 
                         PointMark(x: .value("時間", point.date), y: .value("氣溫", celsius))
                             .symbolSize(12)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(temperatureColor)
                             .accessibilityLabel(WeatherTime.hour(point.date))
                             .accessibilityValue("\(celsius.formatted()) 度")
                     }
@@ -450,13 +470,13 @@ struct ForecastPanel: View {
                         // Glowing ring marker on top of the active point
                         ZStack {
                             Circle()
-                                .fill(Color.orange.opacity(0.28))
+                                .fill(temperatureColor.opacity(0.28))
                                 .frame(width: 22, height: 22)
                             Circle()
                                 .fill(Color.white)
                                 .frame(width: 11, height: 11)
                             Circle()
-                                .fill(Color.orange)
+                                .fill(temperatureColor)
                                 .frame(width: 7.5, height: 7.5)
                         }
                         .position(x: pointX, y: pointY)
@@ -556,7 +576,7 @@ struct ForecastPanel: View {
                                 .lineLimit(1)
                                 .fixedSize()
                         }
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(rainColor)
                         .fixedSize()
                     }
                 }
@@ -564,7 +584,7 @@ struct ForecastPanel: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(celsius.formatted(.number.precision(.fractionLength(0...1))))°C")
                         .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(temperatureColor)
                         .lineLimit(1)
                         .fixedSize()
                     if let apparentCelsius {
@@ -670,7 +690,7 @@ struct ForecastPanel: View {
                 yStart: .value("降雨基線", baseline),
                 yEnd: .value("降雨比例", top)
             )
-            .foregroundStyle(Color.blue.opacity(barOpacity))
+            .foregroundStyle(rainColor.opacity(barOpacity))
             .cornerRadius(3)
             .accessibilityHidden(true)
         }
@@ -680,9 +700,16 @@ struct ForecastPanel: View {
             .foregroundStyle(.clear)
             .annotation(position: .top, spacing: width < 3_600 ? 12 : 3) {
                 if !clipsNarrowEnd {
+                    let textColor: Color = if interval.percent == nil {
+                        .secondary
+                    } else if emphasis == .dimmed {
+                        rainColor.opacity(0.45)
+                    } else {
+                        rainColor
+                    }
                     Text(caption)
-                        .font(.caption2.weight(emphasis == .highlighted ? .bold : .regular).monospacedDigit())
-                        .foregroundStyle(emphasis == .dimmed ? AnyShapeStyle(.secondary.opacity(0.55)) : AnyShapeStyle(.primary))
+                        .font(.caption2.weight(emphasis == .highlighted ? .bold : .medium).monospacedDigit())
+                        .foregroundStyle(textColor)
                         .fixedSize()
                 }
             }

@@ -7,6 +7,19 @@ struct WeeklyForecastPanel: View {
     let isLoading: Bool
     @Binding var selectedDate: Date?
     @State private var hoveredDate: Date?
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var temperatureBarColor: Color {
+        colorScheme == .dark ? Color.orange.opacity(0.75) : Color(red: 0.85, green: 0.40, blue: 0.04).opacity(0.85)
+    }
+
+    private var rainColor: Color {
+        colorScheme == .dark ? .blue : Color(red: 0.05, green: 0.38, blue: 0.82)
+    }
+
+    private var sunColor: Color {
+        colorScheme == .dark ? .orange : Color(red: 0.85, green: 0.40, blue: 0.04)
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -65,11 +78,11 @@ struct WeeklyForecastPanel: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(Color.secondary)
                 WeatherSymbolImage(symbol: symbol, size: 13, weight: .medium, compactUnknown: true)
-                    .foregroundStyle(symbol == "sun.max" ? Color.orange : Color.secondary)
+                    .foregroundStyle(symbol == "sun.max" ? sunColor : Color.secondary)
                     .frame(height: 16)
                 Text(rain)
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(peakRain == nil ? Color.secondary : Color.blue)
+                    .foregroundStyle(peakRain == nil ? Color.secondary : rainColor)
                 temperatureBar(day, bounds: bounds)
             }
             .lineLimit(1)
@@ -126,7 +139,7 @@ struct WeeklyForecastPanel: View {
                     .position(x: centerX, y: trackTop + trackHeight / 2)
                 if let low = day.low, let high = day.high, high >= low {
                     Capsule()
-                        .fill(Color.orange.opacity(0.75))
+                        .fill(temperatureBarColor)
                         .frame(width: 4, height: max(minBar, lowY - highY))
                         .position(x: centerX, y: (highY + lowY) / 2)
                 }
