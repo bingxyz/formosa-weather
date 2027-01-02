@@ -33,7 +33,17 @@ struct EarthquakeReport: Identifiable, Equatable, Sendable {
     let maxIntensity: String?
     let maxIntensityRank: Int
     let reportImageURL: URL?
+    let shakemapImageURL: URL?
     let webURL: URL?
+
+    var imageCandidateURLs: [URL] {
+        var urls: [URL] = []
+        if let reportImageURL { urls.append(reportImageURL) }
+        if let shakemapImageURL, shakemapImageURL != reportImageURL {
+            urls.append(shakemapImageURL)
+        }
+        return urls
+    }
 
     var formattedMaxIntensity: String? {
         guard let maxIntensity, !maxIntensity.isEmpty else { return nil }
@@ -95,6 +105,10 @@ enum EarthquakeParser {
                 .flatMap(URL.init(string:))
                 .flatMap { isTrustedHost($0) ? $0 : nil }
 
+            let shakemapURL: URL? = item.shakemapImageURI
+                .flatMap(URL.init(string:))
+                .flatMap { isTrustedHost($0) ? $0 : nil }
+
             let webURL: URL? = item.web
                 .flatMap(URL.init(string:))
                 .flatMap { isTrustedHost($0) ? $0 : nil }
@@ -112,6 +126,7 @@ enum EarthquakeParser {
                 maxIntensity: bestIntensity,
                 maxIntensityRank: bestRank,
                 reportImageURL: imageURL,
+                shakemapImageURL: shakemapURL,
                 webURL: webURL
             ))
         }
@@ -165,6 +180,7 @@ private struct EarthquakeResponse: Decodable {
     struct Item: Decodable {
         let earthquakeNo: Int
         let reportImageURI: String?
+        let shakemapImageURI: String?
         let web: String?
         let earthquakeInfo: Info
         let intensity: Intensity?
@@ -172,6 +188,7 @@ private struct EarthquakeResponse: Decodable {
         enum CodingKeys: String, CodingKey {
             case earthquakeNo = "EarthquakeNo"
             case reportImageURI = "ReportImageURI"
+            case shakemapImageURI = "ShakemapImageURI"
             case web = "Web"
             case earthquakeInfo = "EarthquakeInfo"
             case intensity = "Intensity"

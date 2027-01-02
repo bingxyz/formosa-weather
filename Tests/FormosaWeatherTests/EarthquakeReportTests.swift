@@ -11,6 +11,7 @@ struct EarthquakeReportTests {
               {
                 "EarthquakeNo": 115084,
                 "ReportImageURI": "https://scweb.cwa.gov.tw/webdata/OLDEQ/202612/2026123105411942084_H.png",
+                "ShakemapImageURI": "https://scweb.cwa.gov.tw/webdata/drawTrace/plotContour/2026/2026084i.png",
                 "Web": "https://scweb.cwa.gov.tw/zh-tw/earthquake/details/2026084",
                 "EarthquakeInfo": {
                   "OriginTime": "2026-12-31T05:41:19+08:00",
@@ -45,6 +46,8 @@ struct EarthquakeReportTests {
         #expect(first.maxIntensityRank == 5)
         #expect(first.formattedMaxIntensity == "5弱")
         #expect(first.reportImageURL?.absoluteString == "https://scweb.cwa.gov.tw/webdata/OLDEQ/202612/2026123105411942084_H.png")
+        #expect(first.shakemapImageURL?.absoluteString == "https://scweb.cwa.gov.tw/webdata/drawTrace/plotContour/2026/2026084i.png")
+        #expect(first.imageCandidateURLs.count == 2)
         #expect(first.webURL?.absoluteString == "https://scweb.cwa.gov.tw/zh-tw/earthquake/details/2026084")
     }
 

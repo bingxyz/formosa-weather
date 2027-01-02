@@ -101,9 +101,14 @@ final class WeatherModel: ObservableObject {
         return reports.first
     }
 
-    var selectedEarthquakeImageData: Data? {
-        guard let url = selectedEarthquakeReport?.reportImageURL else { return nil }
-        return earthquakeImageDataByURL[url]
+    var selectedEarthquakeImage: (url: URL, data: Data)? {
+        guard let report = selectedEarthquakeReport else { return nil }
+        for url in report.imageCandidateURLs {
+            if let data = earthquakeImageDataByURL[url] {
+                return (url, data)
+            }
+        }
+        return nil
     }
 
     init() {
@@ -338,12 +343,13 @@ final class WeatherModel: ObservableObject {
 
     private func loadEarthquakeImage(for report: EarthquakeReport, forceRefresh: Bool) {
         earthquakeImageTask?.cancel()
-        guard let imageURL = report.reportImageURL else {
+        let candidates = report.imageCandidateURLs
+        guard !candidates.isEmpty else {
             isLoadingEarthquakeImage = false
             earthquakeImageError = nil
             return
         }
-        if !forceRefresh, earthquakeImageDataByURL[imageURL] != nil {
+        if !forceRefresh, candidates.contains(where: { earthquakeImageDataByURL[$0] != nil }) {
             isLoadingEarthquakeImage = false
             earthquakeImageError = nil
             return
@@ -360,29 +366,38 @@ final class WeatherModel: ObservableObject {
                     self.isLoadingEarthquakeImage = false
                 }
             }
-            do {
-                let data = try await self.client.earthquakeReportImage(
-                    url: imageURL,
-                    datasetCode: targetKind.rawValue,
-                    bypassCache: forceRefresh
-                )
+            var lastError: WeatherError = .invalidResponse
+            for (index, imageURL) in candidates.enumerated() {
                 guard !Task.isCancelled else { return }
-                self.earthquakeImageDataByURL[imageURL] = data
-                if self.earthquakeKind == targetKind,
-                   self.selectedEarthquakeIDByKind[targetKind] == targetReportID {
-                    self.earthquakeImageError = nil
+                do {
+                    let data = try await self.client.earthquakeReportImage(
+                        url: imageURL,
+                        datasetCode: targetKind.rawValue,
+                        bypassCache: forceRefresh
+                    )
+                    guard !Task.isCancelled else { return }
+                    self.earthquakeImageDataByURL[imageURL] = data
+                    if self.earthquakeKind == targetKind,
+                       self.selectedEarthquakeIDByKind[targetKind] == targetReportID {
+                        self.earthquakeImageError = nil
+                    }
+                    return
+                } catch let failure as WeatherError {
+                    lastError = failure
+                    let hasNext = index + 1 < candidates.count
+                    if case .http(404) = failure, hasNext {
+                        continue
+                    }
+                    break
+                } catch {
+                    lastError = .invalidResponse
+                    break
                 }
-            } catch let failure as WeatherError {
-                guard !Task.isCancelled,
-                      self.earthquakeKind == targetKind,
-                      self.selectedEarthquakeIDByKind[targetKind] == targetReportID else { return }
-                self.earthquakeImageError = failure
-            } catch {
-                guard !Task.isCancelled,
-                      self.earthquakeKind == targetKind,
-                      self.selectedEarthquakeIDByKind[targetKind] == targetReportID else { return }
-                self.earthquakeImageError = .invalidResponse
             }
+            guard !Task.isCancelled,
+                  self.earthquakeKind == targetKind,
+                  self.selectedEarthquakeIDByKind[targetKind] == targetReportID else { return }
+            self.earthquakeImageError = lastError
         }
     }
 

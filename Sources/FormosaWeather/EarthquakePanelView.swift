@@ -289,9 +289,8 @@ struct EarthquakePanelView: View {
                 .fill(.thinMaterial)
 
             if let report,
-               let imageData = model.selectedEarthquakeImageData,
-               let imageURL = report.reportImageURL,
-               let cgImage = imageCache.cgImage(forKey: "\(report.id)-\(imageURL.absoluteString)", data: imageData) {
+               let image = model.selectedEarthquakeImage,
+               let cgImage = imageCache.cgImage(forKey: "\(report.id)-\(image.url.absoluteString)", data: image.data) {
                 GeometryReader { proxy in
                     Image(decorative: cgImage, scale: 1.0)
                         .resizable()
@@ -353,15 +352,22 @@ struct EarthquakePanelView: View {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.title3)
                         .foregroundStyle(.secondary)
-                    Text(error.localizedDescription)
+                    Text(error == .http(404) ? "氣象署已移除此筆較早期的報告圖片" : error.localizedDescription)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
-                    Button("重試") {
-                        model.retrySelectedEarthquakeImage()
+                    if error == .http(404), let webURL = report?.webURL {
+                        Button("在瀏覽器查看報告") {
+                            NSWorkspace.shared.open(webURL)
+                        }
+                        .controlSize(.small)
+                    } else {
+                        Button("重試") {
+                            model.retrySelectedEarthquakeImage()
+                        }
+                        .controlSize(.small)
                     }
-                    .controlSize(.small)
                 }
             } else if report == nil {
                 Text("選取地震紀錄以檢視報告圖片")
@@ -414,7 +420,7 @@ struct EarthquakePanelView: View {
 
             Spacer()
 
-            if model.selectedEarthquakeImageData != nil {
+            if model.selectedEarthquakeImage != nil {
                 zoomControls
             }
         }
