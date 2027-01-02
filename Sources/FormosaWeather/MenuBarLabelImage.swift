@@ -232,6 +232,12 @@ final class MenuBarLabelImage {
             : NSColor(srgbRed: 0.18, green: 0.33, blue: 0.52, alpha: 1.0)
     }
 
+    private static let moonColor = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.98, green: 0.84, blue: 0.36, alpha: 1.0)
+            : NSColor(srgbRed: 0.32, green: 0.38, blue: 0.72, alpha: 1.0)
+    }
+
     private static let boltColor = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? .systemYellow
@@ -242,8 +248,12 @@ final class MenuBarLabelImage {
         switch symbolName {
         case "sun.max", "sun.max.fill":
             return [.systemOrange]
+        case "moon.stars", "moon.stars.fill":
+            return [moonColor, moonColor]
         case "cloud.sun", "cloud.sun.fill":
             return [cloudMidColor, .systemOrange]
+        case "cloud.moon", "cloud.moon.fill":
+            return [cloudMidColor, moonColor]
         case "cloud", "cloud.fill":
             return [cloudMidColor]
         case "cloud.rain", "cloud.rain.fill":

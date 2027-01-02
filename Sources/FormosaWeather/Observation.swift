@@ -101,10 +101,16 @@ struct Observation: Sendable {
         self.dataset = dataset
     }
 
-    var symbol: String { WeatherSymbol.name(for: weather) }
+    var symbol: String { symbol(isNight: false) }
 
-    var menuBarSymbol: String {
-        let weatherSymbol = symbol
+    func symbol(isNight: Bool) -> String {
+        WeatherSymbol.name(for: weather, isNight: isNight)
+    }
+
+    var menuBarSymbol: String { menuBarSymbol(isNight: false) }
+
+    func menuBarSymbol(isNight: Bool) -> String {
+        let weatherSymbol = symbol(isNight: isNight)
         if weatherSymbol == WeatherSymbol.unknown || weatherSymbol == WeatherSymbol.cloudy {
             return weatherSymbol
         }
@@ -241,6 +247,18 @@ struct SolarTimes: Equatable, Sendable {
         return "\(hours) 小時 \(minutes) 分"
     }
 
+    static func isNight(
+        at date: Date,
+        latitude: Double,
+        longitude: Double,
+        timeZone: TimeZone = TimeZone(identifier: "Asia/Taipei")!
+    ) -> Bool {
+        guard let solar = calculate(for: date, latitude: latitude, longitude: longitude, timeZone: timeZone) else {
+            return false
+        }
+        return date < solar.sunrise || date >= solar.sunset
+    }
+
     /// Computes local sunrise and sunset using the NOAA simplified solar position equations.
     static func calculate(
         for date: Date,
@@ -290,19 +308,19 @@ enum WeatherSymbol {
     static let unknown = "cloud.questionmark"
     static let cloudy = "cloud.dual"
 
-    static func name(for weather: String?) -> String {
+    static func name(for weather: String?, isNight: Bool = false) -> String {
         guard let weather else { return unknown }
         if weather.contains("雷") { return "cloud.bolt.rain" }
         if weather.contains("雪") { return "cloud.snow" }
         if weather.contains("雨") { return "cloud.rain" }
         if weather.contains("霧") { return "cloud.fog" }
-        if weather.contains("多雲") && weather.contains("晴") { return "cloud.sun" }
+        if weather.contains("多雲") && weather.contains("晴") { return isNight ? "cloud.moon" : "cloud.sun" }
         if let cloudyRange = weather.range(of: "多雲"), let overcastRange = weather.range(of: "陰") {
             return cloudyRange.lowerBound < overcastRange.lowerBound ? cloudy : "cloud"
         }
         if weather.contains("陰") { return "cloud" }
         if weather.contains("多雲") || weather.contains("雲") { return cloudy }
-        if weather.contains("晴") { return "sun.max" }
+        if weather.contains("晴") { return isNight ? "moon.stars" : "sun.max" }
         return unknown
     }
 }

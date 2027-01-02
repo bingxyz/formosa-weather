@@ -115,7 +115,8 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             || model.error == .keychainAccessRequired
             || model.error == .unauthorized
         let fallbackSymbol = needsKey ? MenuBarLabelImage.cloudQuestionmarkSymbol : "cloud"
-        let symbol = observation.map { isCurrent ? $0.menuBarSymbol : "clock" } ?? fallbackSymbol
+        let isNight = SolarTimes.isNight(at: .now, latitude: model.region.latitude, longitude: model.region.longitude)
+        let symbol = observation.map { isCurrent ? $0.menuBarSymbol(isNight: isNight) : "clock" } ?? fallbackSymbol
         let temperature = observation.map {
             MenuBarDisplay.formatTemperature($0.temperature, showsDecimal: model.showsMenuBarDecimal)
         }
@@ -1018,9 +1019,14 @@ private struct WeatherPanel: View {
     private func observationDetails(_ observation: Observation) -> some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let current = observation.isFresh(at: context.date) && model.error == nil
+            let isNight = SolarTimes.isNight(
+                at: context.date,
+                latitude: model.region.latitude,
+                longitude: model.region.longitude
+            )
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .center, spacing: 10) {
-                    WeatherSymbolImage(symbol: observation.symbol, size: 32)
+                    WeatherSymbolImage(symbol: observation.symbol(isNight: isNight), size: 32)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {

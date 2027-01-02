@@ -300,6 +300,21 @@ struct ObservationTests {
             longitude: WeatherRegion.daan.longitude
         )
         #expect(status.hasPrefix("距日落 "))
+        #expect(!SolarTimes.isNight(
+            at: now,
+            latitude: WeatherRegion.daan.latitude,
+            longitude: WeatherRegion.daan.longitude
+        ))
+        let night = try #require(ISO8601DateFormatter().date(from: "2027-01-01T20:00:00+08:00"))
+        #expect(SolarTimes.isNight(
+            at: night,
+            latitude: WeatherRegion.daan.latitude,
+            longitude: WeatherRegion.daan.longitude
+        ))
+        #expect(WeatherSymbol.name(for: "晴", isNight: true) == "moon.stars")
+        #expect(WeatherSymbol.name(for: "晴時多雲", isNight: true) == "cloud.moon")
+        #expect(WeatherSymbol.name(for: "陰", isNight: true) == "cloud")
+        #expect(WeatherSymbol.name(for: "陰有雨", isNight: true) == "cloud.rain")
     }
 
     private func parse(

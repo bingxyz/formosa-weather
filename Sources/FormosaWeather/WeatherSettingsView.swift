@@ -9,6 +9,7 @@ struct WeatherSettingsView: View {
     @State private var editingKey = false
     @State private var keyDraft = ""
     @State private var showingRemoval = false
+    @State private var previewNight = false
     private let previewRenderer = MenuBarLabelImage()
 
     var body: some View {
@@ -160,8 +161,13 @@ struct WeatherSettingsView: View {
     private struct PreviewSample: Identifiable {
         let label: String
         let symbol: String
+        let nightSymbol: String?
         let celsius: Double
-        var id: String { symbol }
+        var id: String { label }
+
+        func displaySymbol(isNight: Bool) -> String {
+            isNight ? (nightSymbol ?? symbol) : symbol
+        }
     }
 
     private struct AdvisoryPreviewSample: Identifiable {
@@ -171,15 +177,15 @@ struct WeatherSettingsView: View {
     }
 
     private static let previewSamples: [PreviewSample] = [
-        .init(label: "晴", symbol: "sun.max.fill", celsius: 28.4),
-        .init(label: "多雲時晴", symbol: "cloud.sun.fill", celsius: 24.2),
-        .init(label: "多雲", symbol: WeatherSymbol.cloudy, celsius: 21.5),
-        .init(label: "陰", symbol: "cloud.fill", celsius: 18.3),
-        .init(label: "雨", symbol: "cloud.rain.fill", celsius: 16.1),
-        .init(label: "雷雨", symbol: "cloud.bolt.rain.fill", celsius: 22.8),
-        .init(label: "霧", symbol: "cloud.fog.fill", celsius: 15.0),
-        .init(label: "雪", symbol: "cloud.snow.fill", celsius: 2.3),
-        .init(label: "天氣未知", symbol: WeatherSymbol.unknown, celsius: 20.5)
+        .init(label: "晴", symbol: "sun.max.fill", nightSymbol: "moon.stars.fill", celsius: 28.4),
+        .init(label: "多雲時晴", symbol: "cloud.sun.fill", nightSymbol: "cloud.moon.fill", celsius: 24.2),
+        .init(label: "多雲", symbol: WeatherSymbol.cloudy, nightSymbol: nil, celsius: 21.5),
+        .init(label: "陰", symbol: "cloud.fill", nightSymbol: nil, celsius: 18.3),
+        .init(label: "雨", symbol: "cloud.rain.fill", nightSymbol: nil, celsius: 16.1),
+        .init(label: "雷雨", symbol: "cloud.bolt.rain.fill", nightSymbol: nil, celsius: 22.8),
+        .init(label: "霧", symbol: "cloud.fog.fill", nightSymbol: nil, celsius: 15.0),
+        .init(label: "雪", symbol: "cloud.snow.fill", nightSymbol: nil, celsius: 2.3),
+        .init(label: "天氣未知", symbol: WeatherSymbol.unknown, nightSymbol: nil, celsius: 20.5)
     ]
 
     private static let advisoryPreviewSamples: [AdvisoryPreviewSample] = [
@@ -191,9 +197,20 @@ struct WeatherSettingsView: View {
     private var menuBarPreview: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
         return VStack(alignment: .leading, spacing: 6) {
-            Text("選單列預覽")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack {
+                Text("選單列預覽")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("預覽時段", selection: $previewNight) {
+                    Text("日間").tag(false)
+                    Text("夜間").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .fixedSize()
+            }
             VStack(spacing: 10) {
                 LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(Self.previewSamples) { sample in
@@ -202,7 +219,7 @@ struct WeatherSettingsView: View {
                             showsDecimal: model.showsMenuBarDecimal
                         )
                         let content = model.menuBarDisplay.content(
-                            symbol: sample.symbol,
+                            symbol: sample.displaySymbol(isNight: previewNight),
                             temperature: formattedTemp,
                             isCurrent: true
                         )
