@@ -2,47 +2,68 @@ import SwiftUI
 
 struct RequestStatisticsView: View {
     @ObservedObject var statistics: RequestStatistics
+    @State private var scope: RequestStatistics.Scope = .today
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let bucket = statistics.bucket(for: scope)
         VStack(alignment: .leading, spacing: 14) {
-            headerRow
-            summaryCards
-            cacheAndTrafficCard
-            datasetBreakdownSection
-            recentRecordsSection
+            headerRow(bucket: bucket)
+            summaryCards(bucket: bucket)
+            cacheAndTrafficCard(bucket: bucket)
+            datasetBreakdownSection(bucket: bucket)
+            recentRecordsSection(bucket: bucket)
             footerNote
         }
         .padding(18)
         .frame(minWidth: 460, idealWidth: 520, minHeight: 520, idealHeight: 620)
     }
 
-    private var headerRow: some View {
-        HStack(alignment: .center) {
+    private func headerRow(bucket: RequestStatistics.Bucket) -> some View {
+        HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("請求總覽")
                     .font(.headline)
-                Text("本次啟動 · \(startedAtText(statistics.startedAt)) 起")
+                Text(scopeSubtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
             Spacer()
-            Button {
-                statistics.reset()
-            } label: {
-                Label("重設統計", systemImage: "arrow.counterclockwise")
+            Picker("統計範圍", selection: $scope) {
+                ForEach(RequestStatistics.Scope.allCases) { item in
+                    Text(item.title).tag(item)
+                }
             }
-            .disabled(statistics.networkRequestCount == 0 && statistics.cacheHitCount == 0)
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .fixedSize()
+            Button {
+                statistics.reset(scope: scope)
+            } label: {
+                Image(systemName: "arrow.counterclockwise")
+            }
+            .help(scope == .today ? "重設今日統計" : "重設本次啟動統計")
+            .accessibilityLabel(scope == .today ? "重設今日統計" : "重設本次啟動統計")
+            .disabled(bucket.networkRequestCount == 0 && bucket.cacheHitCount == 0)
         }
     }
 
-    private var summaryCards: some View {
+    private var scopeSubtitle: String {
+        switch scope {
+        case .session:
+            "本次啟動 · \(startedAtText(statistics.startedAt)) 起"
+        case .today:
+            "\(todayMonthDayText(.now)) 00:00 起 · 跨重啟保留"
+        }
+    }
+
+    private func summaryCards(bucket: RequestStatistics.Bucket) -> some View {
         HStack(spacing: 10) {
-            metricCard(title: "API 請求", value: "\(statistics.networkRequestCount)", color: .primary)
-            metricCard(title: "成功", value: "\(statistics.successCount)", color: successColor)
-            metricCard(title: "快取命中", value: "\(statistics.cacheHitCount)", color: accentBlue)
-            metricCard(title: "失敗", value: "\(statistics.failureCount)", color: failureColor)
+            metricCard(title: "API 請求", value: "\(bucket.networkRequestCount)", color: .primary)
+            metricCard(title: "成功", value: "\(bucket.successCount)", color: successColor)
+            metricCard(title: "快取命中", value: "\(bucket.cacheHitCount)", color: accentBlue)
+            metricCard(title: "失敗", value: "\(bucket.failureCount)", color: failureColor)
         }
     }
 
@@ -63,14 +84,14 @@ struct RequestStatisticsView: View {
         .overlay(cardBorder)
     }
 
-    private var cacheAndTrafficCard: some View {
+    private func cacheAndTrafficCard(bucket: RequestStatistics.Bucket) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("快取命中率")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(statistics.cacheHitRate.formatted(.percent.precision(.fractionLength(1))))
+                Text(bucket.cacheHitRate.formatted(.percent.precision(.fractionLength(1))))
                     .font(.callout.weight(.semibold).monospacedDigit())
             }
             GeometryReader { proxy in
@@ -79,7 +100,7 @@ struct RequestStatisticsView: View {
                         .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08))
                     Capsule()
                         .fill(accentBlue)
-                        .frame(width: max(0, proxy.size.width * CGFloat(statistics.cacheHitRate)))
+                        .frame(width: max(0, proxy.size.width * CGFloat(bucket.cacheHitRate)))
                 }
             }
             .frame(height: 5)
@@ -88,7 +109,7 @@ struct RequestStatisticsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(RequestStatistics.formatBytes(statistics.totalBytes))
+                Text(RequestStatistics.formatBytes(bucket.totalBytes))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -99,14 +120,14 @@ struct RequestStatisticsView: View {
         .overlay(cardBorder)
     }
 
-    private var datasetBreakdownSection: some View {
-        let maxCount = max(1, RequestEvent.Category.allCases.map { statistics.categoryCounts[$0, default: 0] }.max() ?? 1)
+    private func datasetBreakdownSection(bucket: RequestStatistics.Bucket) -> some View {
+        let maxCount = max(1, RequestEvent.Category.allCases.map { bucket.categoryCounts[$0, default: 0] }.max() ?? 1)
         return VStack(alignment: .leading, spacing: 8) {
             Text("各資料集請求次數")
                 .font(.subheadline.weight(.semibold))
             VStack(spacing: 10) {
                 ForEach(RequestEvent.Category.allCases) { category in
-                    let count = statistics.categoryCounts[category, default: 0]
+                    let count = bucket.categoryCounts[category, default: 0]
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(category.title)
@@ -146,7 +167,7 @@ struct RequestStatisticsView: View {
         }
     }
 
-    private var recentRecordsSection: some View {
+    private func recentRecordsSection(bucket: RequestStatistics.Bucket) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("最近請求紀錄")
@@ -171,7 +192,7 @@ struct RequestStatisticsView: View {
 
                 Divider()
 
-                if statistics.recentRecords.isEmpty {
+                if bucket.recentRecords.isEmpty {
                     Text("尚無請求紀錄")
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -179,7 +200,7 @@ struct RequestStatisticsView: View {
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(statistics.recentRecords) { record in
+                            ForEach(bucket.recentRecords) { record in
                                 HStack(spacing: 8) {
                                     Text(recordTimeText(record.timestamp))
                                         .foregroundStyle(.secondary)
@@ -201,7 +222,7 @@ struct RequestStatisticsView: View {
                                 .font(.caption.monospacedDigit())
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                if record.id != statistics.recentRecords.last?.id {
+                                if record.id != bucket.recentRecords.last?.id {
                                     Divider().opacity(0.5)
                                 }
                             }
@@ -264,6 +285,14 @@ struct RequestStatisticsView: View {
         formatter.locale = Locale(identifier: "zh_TW")
         formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
         formatter.dateFormat = "M/d HH:mm"
+        return formatter.string(from: date)
+    }
+
+    private func todayMonthDayText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_TW")
+        formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
+        formatter.dateFormat = "M/d"
         return formatter.string(from: date)
     }
 

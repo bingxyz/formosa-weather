@@ -7,7 +7,7 @@ struct RequestStatisticsTests {
     private let baseTime = Date(timeIntervalSince1970: 1_798_866_000)
 
     @Test func aggregatesCountsCacheHitRateTrafficAndResets() {
-        let stats = RequestStatistics(startedAt: baseTime)
+        let stats = RequestStatistics(startedAt: baseTime, defaults: nil)
         #expect(stats.cacheHitRate == 0)
 
         stats.record(RequestEvent(
@@ -56,7 +56,7 @@ struct RequestStatisticsTests {
     }
 
     @Test func retainsOnlyLatestThirtyRecords() {
-        let stats = RequestStatistics(startedAt: baseTime)
+        let stats = RequestStatistics(startedAt: baseTime, defaults: nil)
         for index in 0..<45 {
             stats.record(RequestEvent(
                 timestamp: baseTime.addingTimeInterval(Double(index)),
@@ -80,5 +80,46 @@ struct RequestStatisticsTests {
         #expect(RequestStatistics.formatBytes(2 * 1_024 * 1_024) == "2.00 MB")
         #expect(RequestStatistics.formatDuration(298) == "298 ms")
         #expect(RequestStatistics.formatDuration(10_000) == "10 s")
+    }
+
+    @Test func persistsDailyTotalsAcrossRestartsAndRollsOverAtTaipeiMidnight() throws {
+        let suiteName = "tw.formosa-weather.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let firstRun = RequestStatistics(startedAt: baseTime, defaults: defaults)
+        firstRun.record(RequestEvent(
+            timestamp: baseTime,
+            category: .tenMinuteObservation,
+            datasetCode: "O-A0003-001",
+            outcome: .success(statusCode: 200),
+            durationMs: 250,
+            bytes: 100_000
+        ))
+
+        // Simulated restart on the same Taipei calendar day.
+        let relaunched = RequestStatistics(startedAt: baseTime.addingTimeInterval(3_600), defaults: defaults)
+        #expect(relaunched.bucket(for: .session, at: baseTime.addingTimeInterval(3_600)).networkRequestCount == 0)
+        #expect(relaunched.bucket(for: .today, at: baseTime.addingTimeInterval(3_600)).networkRequestCount == 1)
+        #expect(relaunched.bucket(for: .today, at: baseTime.addingTimeInterval(3_600)).totalBytes == 100_000)
+
+        // Resetting session keeps today's totals intact.
+        relaunched.record(RequestEvent(
+            timestamp: baseTime.addingTimeInterval(3_610),
+            category: .shortForecast,
+            datasetCode: "F-D0047-061",
+            outcome: .cacheHit,
+            durationMs: 1,
+            bytes: nil
+        ))
+        relaunched.reset(scope: .session, at: baseTime.addingTimeInterval(3_620))
+        #expect(relaunched.session.cacheHitCount == 0)
+        #expect(relaunched.today.networkRequestCount == 1)
+        #expect(relaunched.today.cacheHitCount == 1)
+
+        // Next Taipei day (2027-01-03 00:30 +08:00) starts fresh.
+        let nextDay = baseTime.addingTimeInterval(12 * 3_600)
+        let nextDayRun = RequestStatistics(startedAt: nextDay, defaults: defaults)
+        #expect(nextDayRun.bucket(for: .today, at: nextDay).networkRequestCount == 0)
     }
 }

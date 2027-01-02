@@ -1,7 +1,7 @@
 import Foundation
 
 struct RequestEvent: Sendable, Equatable {
-    enum Category: String, CaseIterable, Identifiable, Sendable {
+    enum Category: String, CaseIterable, Identifiable, Codable, Sendable {
         case tenMinuteObservation
         case hourlyObservation
         case shortForecast
@@ -30,7 +30,7 @@ struct RequestEvent: Sendable, Equatable {
         var recordDisplayName: String { title }
     }
 
-    enum Outcome: Sendable, Equatable {
+    enum Outcome: Codable, Sendable, Equatable {
         case success(statusCode: Int)
         case cacheHit
         case httpError(statusCode: Int)
@@ -77,7 +77,21 @@ struct RequestEvent: Sendable, Equatable {
 
 @MainActor
 final class RequestStatistics: ObservableObject {
-    struct Record: Identifiable, Sendable, Equatable {
+    enum Scope: String, CaseIterable, Identifiable {
+        case session
+        case today
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .session: "本次啟動"
+            case .today: "今日"
+            }
+        }
+    }
+
+    struct Record: Identifiable, Codable, Sendable, Equatable {
         let id: UUID
         let timestamp: Date
         let category: RequestEvent.Category
@@ -105,66 +119,145 @@ final class RequestStatistics: ObservableObject {
         }
     }
 
-    static let maxRecentRecords = 30
+    struct Bucket: Codable, Sendable, Equatable {
+        var networkRequestCount = 0
+        var successCount = 0
+        var cacheHitCount = 0
+        var failureCount = 0
+        var totalBytes = 0
+        var categoryCounts: [RequestEvent.Category: Int] = [:]
+        var recentRecords: [Record] = []
 
-    @Published private(set) var startedAt: Date
-    @Published private(set) var networkRequestCount = 0
-    @Published private(set) var successCount = 0
-    @Published private(set) var cacheHitCount = 0
-    @Published private(set) var failureCount = 0
-    @Published private(set) var totalBytes = 0
-    @Published private(set) var categoryCounts: [RequestEvent.Category: Int] = [:]
-    @Published private(set) var recentRecords: [Record] = []
+        var cacheHitRate: Double {
+            let total = networkRequestCount + cacheHitCount
+            guard total > 0 else { return 0 }
+            return Double(cacheHitCount) / Double(total)
+        }
 
-    init(startedAt: Date = .now) {
-        self.startedAt = startedAt
+        mutating func append(_ event: RequestEvent, maxRecords: Int) {
+            if event.outcome.isNetworkRequest {
+                networkRequestCount += 1
+                categoryCounts[event.category, default: 0] += 1
+            }
+            if event.outcome.isSuccess {
+                successCount += 1
+            } else if event.outcome == .cacheHit {
+                cacheHitCount += 1
+            } else if event.outcome.isFailure {
+                failureCount += 1
+            }
+            if let bytes = event.bytes, bytes > 0 {
+                totalBytes += bytes
+            }
+
+            let entry = Record(
+                timestamp: event.timestamp,
+                category: event.category,
+                datasetCode: event.datasetCode,
+                outcome: event.outcome,
+                durationMs: max(0, event.durationMs),
+                bytes: event.bytes
+            )
+            recentRecords.insert(entry, at: 0)
+            if recentRecords.count > maxRecords {
+                recentRecords.removeLast(recentRecords.count - maxRecords)
+            }
+        }
     }
 
-    var cacheHitRate: Double {
-        let total = networkRequestCount + cacheHitCount
-        guard total > 0 else { return 0 }
-        return Double(cacheHitCount) / Double(total)
+    private struct DailySnapshot: Codable {
+        let dayKey: String
+        let bucket: Bucket
+    }
+
+    static let maxRecentRecords = 30
+    private static let dailyStorageKey = "requestStatistics.daily.v1"
+
+    private let defaults: UserDefaults?
+    private var todayKey: String
+
+    @Published private(set) var startedAt: Date
+    @Published private(set) var session = Bucket()
+    @Published private(set) var today = Bucket()
+
+    init(startedAt: Date = .now, defaults: UserDefaults? = .standard) {
+        self.startedAt = startedAt
+        self.defaults = defaults
+        let currentDayKey = Self.taipeiDayKey(for: startedAt)
+        self.todayKey = currentDayKey
+        if let defaults, let snapshot = Self.loadDailySnapshot(from: defaults), snapshot.dayKey == currentDayKey {
+            self.today = snapshot.bucket
+        }
+    }
+
+    // Convenience accessors for session scope
+    var networkRequestCount: Int { session.networkRequestCount }
+    var successCount: Int { session.successCount }
+    var cacheHitCount: Int { session.cacheHitCount }
+    var failureCount: Int { session.failureCount }
+    var totalBytes: Int { session.totalBytes }
+    var cacheHitRate: Double { session.cacheHitRate }
+    var categoryCounts: [RequestEvent.Category: Int] { session.categoryCounts }
+    var recentRecords: [Record] { session.recentRecords }
+
+    func bucket(for scope: Scope, at now: Date = .now) -> Bucket {
+        switch scope {
+        case .session:
+            return session
+        case .today:
+            return Self.taipeiDayKey(for: now) == todayKey ? today : Bucket()
+        }
+    }
+
+    func todayNetworkRequestCount(at now: Date = .now) -> Int {
+        bucket(for: .today, at: now).networkRequestCount
     }
 
     func record(_ event: RequestEvent) {
-        if event.outcome.isNetworkRequest {
-            networkRequestCount += 1
-            categoryCounts[event.category, default: 0] += 1
-        }
-        if event.outcome.isSuccess {
-            successCount += 1
-        } else if event.outcome == .cacheHit {
-            cacheHitCount += 1
-        } else if event.outcome.isFailure {
-            failureCount += 1
-        }
-        if let bytes = event.bytes, bytes > 0 {
-            totalBytes += bytes
-        }
+        rolloverDailyIfNeeded(at: event.timestamp)
+        session.append(event, maxRecords: Self.maxRecentRecords)
+        today.append(event, maxRecords: Self.maxRecentRecords)
+        persistDaily()
+    }
 
-        let entry = Record(
-            timestamp: event.timestamp,
-            category: event.category,
-            datasetCode: event.datasetCode,
-            outcome: event.outcome,
-            durationMs: max(0, event.durationMs),
-            bytes: event.bytes
-        )
-        recentRecords.insert(entry, at: 0)
-        if recentRecords.count > Self.maxRecentRecords {
-            recentRecords.removeLast(recentRecords.count - Self.maxRecentRecords)
+    func reset(scope: Scope = .session, at now: Date = .now) {
+        switch scope {
+        case .session:
+            startedAt = now
+            session = Bucket()
+        case .today:
+            todayKey = Self.taipeiDayKey(for: now)
+            today = Bucket()
+            persistDaily()
         }
     }
 
-    func reset(at now: Date = .now) {
-        startedAt = now
-        networkRequestCount = 0
-        successCount = 0
-        cacheHitCount = 0
-        failureCount = 0
-        totalBytes = 0
-        categoryCounts.removeAll()
-        recentRecords.removeAll()
+    private func rolloverDailyIfNeeded(at date: Date) {
+        let key = Self.taipeiDayKey(for: date)
+        guard key != todayKey else { return }
+        todayKey = key
+        today = Bucket()
+    }
+
+    private func persistDaily() {
+        guard let defaults else { return }
+        let snapshot = DailySnapshot(dayKey: todayKey, bucket: today)
+        if let data = try? JSONEncoder().encode(snapshot) {
+            defaults.set(data, forKey: Self.dailyStorageKey)
+        }
+    }
+
+    private static func loadDailySnapshot(from defaults: UserDefaults) -> DailySnapshot? {
+        guard let data = defaults.data(forKey: dailyStorageKey) else { return nil }
+        return try? JSONDecoder().decode(DailySnapshot.self, from: data)
+    }
+
+    static func taipeiDayKey(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 
     static func formatBytes(_ bytes: Int) -> String {

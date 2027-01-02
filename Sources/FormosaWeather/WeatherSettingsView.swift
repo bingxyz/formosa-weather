@@ -141,7 +141,7 @@ struct WeatherSettingsView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("請求統計")
-                        Text("本次啟動 · 已送出 \(requestStatistics.networkRequestCount) 次 API 請求")
+                        Text("今日已送出 \(requestStatistics.todayNetworkRequestCount()) 次 API 請求（本次啟動 \(requestStatistics.networkRequestCount) 次）")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
