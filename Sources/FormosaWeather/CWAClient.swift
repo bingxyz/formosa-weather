@@ -43,6 +43,7 @@ actor CWAClient {
     private let session: URLSession
     private var observationData: [ObservationDataset: (data: Data, fetchedAt: Date)] = [:]
     private var advisoryCache: [String: (data: Data, fetchedAt: Date)] = [:]
+    private var radarCache: [RadarScope: (echo: RadarEcho, fetchedAt: Date)] = [:]
     private let onEvent: (@Sendable (RequestEvent) -> Void)?
 
     init(onEvent: (@Sendable (RequestEvent) -> Void)? = nil) {
@@ -74,6 +75,134 @@ actor CWAClient {
             try Self.parseCAPAdvisories(data, county: region.county, district: region.district, now: .now)
         }
         return Self.mergeAdvisories([general, coldSurge, heat])
+    }
+
+    func radarEcho(key: String, scope: RadarScope, bypassCache: Bool = false) async throws -> RadarEcho {
+        let now = Date.now
+        let lifetime: TimeInterval = 600
+        if let cached = radarCache[scope], !bypassCache,
+           (0..<lifetime).contains(now.timeIntervalSince(cached.fetchedAt)) {
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .radarEcho,
+                datasetCode: scope.rawValue,
+                outcome: .cacheHit,
+                durationMs: 0,
+                bytes: nil
+            ))
+            return cached.echo
+        }
+
+        let started = Date.now
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "opendata.cwa.gov.tw"
+        components.path = "/fileapi/v1/opendataapi/\(scope.rawValue)"
+        components.queryItems = [
+            URLQueryItem(name: "Authorization", value: key),
+            URLQueryItem(name: "format", value: "JSON")
+        ]
+        guard let metadataURL = components.url else { throw WeatherError.invalidResponse }
+
+        do {
+            var metaRequest = URLRequest(url: metadataURL)
+            metaRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (rawMetaData, metaResponse) = try await session.data(for: metaRequest)
+            guard let httpMeta = metaResponse as? HTTPURLResponse else { throw WeatherError.invalidResponse }
+            let metaData: Data
+            switch httpMeta.statusCode {
+            case 200:
+                metaData = rawMetaData
+            case 301, 302, 303, 307, 308:
+                guard let location = httpMeta.value(forHTTPHeaderField: "Location"),
+                      let redirectURL = URL(string: location, relativeTo: metadataURL)?.absoluteURL,
+                      RadarEchoParser.isTrustedHost(redirectURL)
+                else {
+                    throw WeatherError.http(httpMeta.statusCode)
+                }
+                var redirectedRequest = URLRequest(url: redirectURL)
+                redirectedRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (redirectData, redirectResponse) = try await session.data(for: redirectedRequest)
+                guard let httpRedirect = redirectResponse as? HTTPURLResponse else { throw WeatherError.invalidResponse }
+                guard httpRedirect.statusCode == 200 else { throw WeatherError.http(httpRedirect.statusCode) }
+                metaData = redirectData
+            case 401, 403:
+                throw WeatherError.unauthorized
+            case 429:
+                throw WeatherError.rateLimited
+            default:
+                throw WeatherError.http(httpMeta.statusCode)
+            }
+
+            let metadata = try RadarEchoParser.parseMetadata(from: metaData, scope: scope)
+            var imageRequest = URLRequest(url: metadata.imageURL)
+            imageRequest.setValue("image/png", forHTTPHeaderField: "Accept")
+            let (imageData, imageResponse) = try await session.data(for: imageRequest)
+            guard let httpImage = imageResponse as? HTTPURLResponse else { throw WeatherError.invalidResponse }
+            guard httpImage.statusCode == 200, !imageData.isEmpty else {
+                throw WeatherError.http(httpImage.statusCode)
+            }
+
+            let echo = RadarEcho(
+                scope: scope,
+                date: metadata.date,
+                imageData: imageData,
+                bounds: metadata.bounds
+            )
+            radarCache[scope] = (echo, .now)
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .radarEcho,
+                datasetCode: scope.rawValue,
+                outcome: .success(statusCode: 200),
+                durationMs: elapsedMs,
+                bytes: metaData.count + imageData.count
+            ))
+            return echo
+        } catch let failure as WeatherError {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            let outcome: RequestEvent.Outcome = switch failure {
+            case .unauthorized: .httpError(statusCode: 401)
+            case .rateLimited: .httpError(statusCode: 429)
+            case .http(let code): .httpError(statusCode: code)
+            case .timeout: .timeout
+            case .offline: .offline
+            default: .failed
+            }
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .radarEcho,
+                datasetCode: scope.rawValue,
+                outcome: outcome,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            throw failure
+        } catch let urlError as URLError {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            let isTimeout = urlError.code == .timedOut
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .radarEcho,
+                datasetCode: scope.rawValue,
+                outcome: isTimeout ? .timeout : .offline,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            throw isTimeout ? WeatherError.timeout : WeatherError.offline
+        } catch {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .radarEcho,
+                datasetCode: scope.rawValue,
+                outcome: .failed,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            throw WeatherError.invalidResponse
+        }
     }
 
     private func fetchAdvisoryDataset(

@@ -16,7 +16,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     let model = WeatherModel()
     let menuBarLabelImage = MenuBarLabelImage()
     let updateChecker = UpdateChecker()
-    private let stationDetailController = StationDetailPanelController()
+    private let sidePanelController = SidePanelController()
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var settingsWindow: NSWindow?
@@ -44,13 +44,23 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     private func setupPopover() {
+        sidePanelController.onRadarOpenChanged = { [weak self] isOpen in
+            self?.model.isRadarPanelOpen = isOpen
+        }
         let contentView = WeatherPanel(
             model: model,
             updateChecker: updateChecker,
             openSettings: { [weak self] in self?.showSettings() },
+            onToggleRadar: { [weak self] in
+                guard let self else { return }
+                self.sidePanelController.toggleRadar(
+                    anchorView: self.popover?.contentViewController?.view,
+                    model: self.model
+                )
+            },
             onStationHover: { [weak self] hovering, observation in
                 guard let self else { return }
-                self.stationDetailController.setTriggerHovered(
+                self.sidePanelController.setStationDetailHovered(
                     hovering,
                     anchorView: self.popover?.contentViewController?.view,
                     observation: observation,
@@ -58,8 +68,8 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
                     usesCurrentLocation: self.model.usesCurrentLocation
                 )
             },
-            onCloseStationDetail: { [weak self] in
-                self?.stationDetailController.closeImmediately()
+            onCloseSidePanel: { [weak self] in
+                self?.sidePanelController.closeImmediately()
             }
         )
         let hostingController = NSHostingController(rootView: contentView)
@@ -74,7 +84,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     func popoverDidClose(_ notification: Notification) {
-        stationDetailController.closeImmediately()
+        sidePanelController.closeImmediately()
     }
 
     private func observeMenuBarUpdates() {
@@ -393,8 +403,9 @@ private struct WeatherPanel: View {
     @ObservedObject var model: WeatherModel
     @ObservedObject var updateChecker: UpdateChecker
     let openSettings: () -> Void
+    let onToggleRadar: () -> Void
     let onStationHover: (Bool, Observation) -> Void
-    let onCloseStationDetail: () -> Void
+    let onCloseSidePanel: () -> Void
     @State private var choosingRegion = false
     @State private var selectedForecastDate: Date?
     @State private var isHoveringSourceLink = false
@@ -445,7 +456,7 @@ private struct WeatherPanel: View {
                     isHoveringPinButton = false
                     showsPinLimitNotice = false
                     pinLimitNoticeTask?.cancel()
-                    onCloseStationDetail()
+                    onCloseSidePanel()
                     choosingRegion = true
                 } label: {
                     HStack(spacing: 4) {
@@ -523,6 +534,15 @@ private struct WeatherPanel: View {
                     ProgressView()
                         .controlSize(.small)
                         .accessibilityLabel("正在更新")
+                }
+                if model.hasKey {
+                    Button(action: onToggleRadar) {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .foregroundStyle(model.isRadarPanelOpen ? Color.accentColor : Color.primary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(model.isRadarPanelOpen ? "關閉雷達回波圖" : "雷達回波圖")
+                    .accessibilityLabel("雷達回波圖")
                 }
                 Button {
                     model.refresh(manual: true)

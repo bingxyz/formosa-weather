@@ -19,6 +19,11 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var forecastError: WeatherError?
     @Published private(set) var weeklyForecast: WeeklyForecast?
     @Published private(set) var weeklyForecastError: WeatherError?
+    @Published var radarScope: RadarScope = .local
+    @Published var isRadarPanelOpen = false
+    @Published private(set) var radarEcho: RadarEcho?
+    @Published private(set) var isLoadingRadar = false
+    @Published private(set) var radarError: WeatherError?
     @Published private(set) var error: WeatherError?
     @Published private(set) var isBusy = false
     @Published private(set) var hasKey = false
@@ -70,6 +75,7 @@ final class WeatherModel: ObservableObject {
     }
     private var rateLimitUntil: Date?
     private var wakeNotification: AnyCancellable?
+    private var radarTask: Task<Void, Never>?
 
     init() {
         let preference = WeatherLocationPreference.load(from: .standard)
@@ -192,6 +198,40 @@ final class WeatherModel: ObservableObject {
         }
     }
 
+    func loadRadar(scope: RadarScope? = nil, forceRefresh: Bool = false) {
+        if let scope {
+            radarScope = scope
+        }
+        let targetScope = radarScope
+        guard let apiKey else {
+            radarError = .missingKey
+            return
+        }
+        radarTask?.cancel()
+        isLoadingRadar = true
+        radarError = nil
+        radarTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.radarScope == targetScope {
+                    self.isLoadingRadar = false
+                }
+            }
+            do {
+                let echo = try await self.client.radarEcho(key: apiKey, scope: targetScope, bypassCache: forceRefresh)
+                guard !Task.isCancelled, self.radarScope == targetScope else { return }
+                self.radarEcho = echo
+                self.radarError = nil
+            } catch let failure as WeatherError {
+                guard !Task.isCancelled, self.radarScope == targetScope else { return }
+                self.radarError = failure
+            } catch {
+                guard !Task.isCancelled, self.radarScope == targetScope else { return }
+                self.radarError = .invalidResponse
+            }
+        }
+    }
+
     func authorizeStoredKey() {
         guard error == .keychainAccessRequired else { return }
         loadStoredKey(allowInteraction: true)
@@ -246,6 +286,10 @@ final class WeatherModel: ObservableObject {
         forecastCache.removeAll()
         weeklyForecastCache.removeAll()
         setDisplayedWeek(nil)
+        radarTask?.cancel()
+        radarEcho = nil
+        radarError = nil
+        isLoadingRadar = false
         client = makeClient()
         rateLimitUntil = nil
         await fetchWeather(using: key)
