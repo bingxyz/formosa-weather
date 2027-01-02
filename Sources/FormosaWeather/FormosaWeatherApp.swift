@@ -21,6 +21,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     private var popover: NSPopover?
     private var settingsWindow: NSWindow?
     private var statisticsWindow: NSWindow?
+    private var popoverKeyMonitor: Any?
     private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -97,7 +98,44 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
 
     func popoverDidClose(_ notification: Notification) {
+        removePopoverKeyMonitor()
         sidePanelController.closeImmediately()
+    }
+
+    private func installPopoverKeyMonitor() {
+        removePopoverKeyMonitor()
+        popoverKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.popover?.isShown == true, !event.isARepeat else {
+                return event
+            }
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            guard modifiers == .command,
+                  let key = event.charactersIgnoringModifiers?.lowercased() else {
+                return event
+            }
+            switch key {
+            case "r":
+                if self.model.canRefresh {
+                    self.model.refresh(manual: true)
+                }
+                return nil
+            case "i":
+                self.showRequestStatistics()
+                return nil
+            case ",":
+                self.showSettings()
+                return nil
+            default:
+                return event
+            }
+        }
+    }
+
+    private func removePopoverKeyMonitor() {
+        if let popoverKeyMonitor {
+            NSEvent.removeMonitor(popoverKeyMonitor)
+            self.popoverKeyMonitor = nil
+        }
     }
 
     private func observeMenuBarUpdates() {
@@ -164,6 +202,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             activate()
             popover.contentViewController?.view.window?.makeKeyAndOrderFront(nil)
+            installPopoverKeyMonitor()
         }
     }
 
@@ -218,7 +257,7 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         menu.addItem(settingsItem)
 
-        let statisticsItem = NSMenuItem(title: "請求統計…", action: #selector(openRequestStatisticsFromMenu), keyEquivalent: "")
+        let statisticsItem = NSMenuItem(title: "請求統計…", action: #selector(openRequestStatisticsFromMenu), keyEquivalent: "i")
         statisticsItem.target = self
         statisticsItem.image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: nil)
         menu.addItem(statisticsItem)
@@ -589,7 +628,6 @@ private struct WeatherPanel: View {
                     Image(systemName: "gearshape")
                 }
                 .buttonStyle(.borderless)
-                .keyboardShortcut(",", modifiers: .command)
                 .hoverHighlight { hovering in
                     setToolbarTooltip(hovering ? "設定…" : nil, matching: "設定…")
                 }
