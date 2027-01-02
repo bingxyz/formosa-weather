@@ -24,6 +24,15 @@ final class WeatherModel: ObservableObject {
     @Published private(set) var weatherImagery: WeatherImagery?
     @Published private(set) var isLoadingRadar = false
     @Published private(set) var radarError: WeatherError?
+    @Published var earthquakeKind: EarthquakeKind = .significant
+    @Published var isEarthquakePanelOpen = false
+    @Published private(set) var earthquakeReportsByKind: [EarthquakeKind: [EarthquakeReport]] = [:]
+    @Published private(set) var selectedEarthquakeIDByKind: [EarthquakeKind: String] = [:]
+    @Published private(set) var earthquakeImageDataByURL: [URL: Data] = [:]
+    @Published private(set) var isLoadingEarthquakeList = false
+    @Published private(set) var isLoadingEarthquakeImage = false
+    @Published private(set) var earthquakeError: WeatherError?
+    @Published private(set) var earthquakeImageError: WeatherError?
     @Published private(set) var error: WeatherError?
     @Published private(set) var isBusy = false
     @Published private(set) var hasKey = false
@@ -76,6 +85,26 @@ final class WeatherModel: ObservableObject {
     private var rateLimitUntil: Date?
     private var wakeNotification: AnyCancellable?
     private var radarTask: Task<Void, Never>?
+    private var earthquakeListTask: Task<Void, Never>?
+    private var earthquakeImageTask: Task<Void, Never>?
+
+    var currentEarthquakeReports: [EarthquakeReport] {
+        earthquakeReportsByKind[earthquakeKind] ?? []
+    }
+
+    var selectedEarthquakeReport: EarthquakeReport? {
+        let reports = currentEarthquakeReports
+        if let selectedID = selectedEarthquakeIDByKind[earthquakeKind],
+           let match = reports.first(where: { $0.id == selectedID }) {
+            return match
+        }
+        return reports.first
+    }
+
+    var selectedEarthquakeImageData: Data? {
+        guard let url = selectedEarthquakeReport?.reportImageURL else { return nil }
+        return earthquakeImageDataByURL[url]
+    }
 
     init() {
         let preference = WeatherLocationPreference.load(from: .standard)
@@ -236,6 +265,127 @@ final class WeatherModel: ObservableObject {
         }
     }
 
+    func loadEarthquakes(kind: EarthquakeKind? = nil, forceRefresh: Bool = false) {
+        if let kind {
+            earthquakeKind = kind
+        }
+        let targetKind = earthquakeKind
+        guard let apiKey else {
+            earthquakeError = .missingKey
+            return
+        }
+        let previousReports = earthquakeReportsByKind[targetKind] ?? []
+        let previousSelectedID = selectedEarthquakeIDByKind[targetKind]
+        let wasViewingLatest = previousSelectedID == nil || previousSelectedID == previousReports.first?.id
+
+        earthquakeListTask?.cancel()
+        isLoadingEarthquakeList = true
+        earthquakeError = nil
+        earthquakeListTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.earthquakeKind == targetKind {
+                    self.isLoadingEarthquakeList = false
+                }
+            }
+            do {
+                let reports = try await self.client.earthquakeReports(
+                    key: apiKey,
+                    kind: targetKind,
+                    bypassCache: forceRefresh
+                )
+                guard !Task.isCancelled else { return }
+                self.earthquakeReportsByKind[targetKind] = reports
+                let nextSelected: EarthquakeReport?
+                if !wasViewingLatest,
+                   let previousSelectedID,
+                   let existing = reports.first(where: { $0.id == previousSelectedID }) {
+                    nextSelected = existing
+                } else {
+                    nextSelected = reports.first
+                }
+                self.selectedEarthquakeIDByKind[targetKind] = nextSelected?.id
+                guard self.earthquakeKind == targetKind else { return }
+                self.earthquakeError = nil
+                if let nextSelected {
+                    self.loadEarthquakeImage(for: nextSelected, forceRefresh: false)
+                } else {
+                    self.earthquakeImageTask?.cancel()
+                    self.isLoadingEarthquakeImage = false
+                    self.earthquakeImageError = nil
+                }
+            } catch let failure as WeatherError {
+                guard !Task.isCancelled, self.earthquakeKind == targetKind else { return }
+                self.earthquakeError = failure
+            } catch {
+                guard !Task.isCancelled, self.earthquakeKind == targetKind else { return }
+                self.earthquakeError = .invalidResponse
+            }
+        }
+    }
+
+    func selectEarthquake(_ report: EarthquakeReport) {
+        earthquakeKind = report.kind
+        selectedEarthquakeIDByKind[report.kind] = report.id
+        earthquakeImageError = nil
+        loadEarthquakeImage(for: report, forceRefresh: false)
+    }
+
+    func retrySelectedEarthquakeImage() {
+        guard let report = selectedEarthquakeReport else { return }
+        loadEarthquakeImage(for: report, forceRefresh: true)
+    }
+
+    private func loadEarthquakeImage(for report: EarthquakeReport, forceRefresh: Bool) {
+        earthquakeImageTask?.cancel()
+        guard let imageURL = report.reportImageURL else {
+            isLoadingEarthquakeImage = false
+            earthquakeImageError = nil
+            return
+        }
+        if !forceRefresh, earthquakeImageDataByURL[imageURL] != nil {
+            isLoadingEarthquakeImage = false
+            earthquakeImageError = nil
+            return
+        }
+        let targetReportID = report.id
+        let targetKind = report.kind
+        isLoadingEarthquakeImage = true
+        earthquakeImageError = nil
+        earthquakeImageTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.earthquakeKind == targetKind,
+                   self.selectedEarthquakeIDByKind[targetKind] == targetReportID {
+                    self.isLoadingEarthquakeImage = false
+                }
+            }
+            do {
+                let data = try await self.client.earthquakeReportImage(
+                    url: imageURL,
+                    datasetCode: targetKind.rawValue,
+                    bypassCache: forceRefresh
+                )
+                guard !Task.isCancelled else { return }
+                self.earthquakeImageDataByURL[imageURL] = data
+                if self.earthquakeKind == targetKind,
+                   self.selectedEarthquakeIDByKind[targetKind] == targetReportID {
+                    self.earthquakeImageError = nil
+                }
+            } catch let failure as WeatherError {
+                guard !Task.isCancelled,
+                      self.earthquakeKind == targetKind,
+                      self.selectedEarthquakeIDByKind[targetKind] == targetReportID else { return }
+                self.earthquakeImageError = failure
+            } catch {
+                guard !Task.isCancelled,
+                      self.earthquakeKind == targetKind,
+                      self.selectedEarthquakeIDByKind[targetKind] == targetReportID else { return }
+                self.earthquakeImageError = .invalidResponse
+            }
+        }
+    }
+
     func authorizeStoredKey() {
         guard error == .keychainAccessRequired else { return }
         loadStoredKey(allowInteraction: true)
@@ -294,6 +444,15 @@ final class WeatherModel: ObservableObject {
         weatherImagery = nil
         radarError = nil
         isLoadingRadar = false
+        earthquakeListTask?.cancel()
+        earthquakeImageTask?.cancel()
+        earthquakeReportsByKind.removeAll()
+        selectedEarthquakeIDByKind.removeAll()
+        earthquakeImageDataByURL.removeAll()
+        isLoadingEarthquakeList = false
+        isLoadingEarthquakeImage = false
+        earthquakeError = nil
+        earthquakeImageError = nil
         client = makeClient()
         rateLimitUntil = nil
         await fetchWeather(using: key)
@@ -314,6 +473,19 @@ final class WeatherModel: ObservableObject {
                 forecastCache.removeAll()
                 weeklyForecastCache.removeAll()
                 setDisplayedWeek(nil)
+                radarTask?.cancel()
+                weatherImagery = nil
+                radarError = nil
+                isLoadingRadar = false
+                earthquakeListTask?.cancel()
+                earthquakeImageTask?.cancel()
+                earthquakeReportsByKind.removeAll()
+                selectedEarthquakeIDByKind.removeAll()
+                earthquakeImageDataByURL.removeAll()
+                isLoadingEarthquakeList = false
+                isLoadingEarthquakeImage = false
+                earthquakeError = nil
+                earthquakeImageError = nil
                 client = makeClient()
                 error = .missingKey
                 hasKey = false

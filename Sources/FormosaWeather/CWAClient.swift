@@ -44,6 +44,8 @@ actor CWAClient {
     private var observationData: [ObservationDataset: (data: Data, fetchedAt: Date)] = [:]
     private var advisoryCache: [String: (data: Data, fetchedAt: Date)] = [:]
     private var imageryCache: [WeatherImageryOption: (imagery: WeatherImagery, fetchedAt: Date)] = [:]
+    private var earthquakeListCache: [EarthquakeKind: (reports: [EarthquakeReport], fetchedAt: Date)] = [:]
+    private var earthquakeImageCache: [URL: Data] = [:]
     private let onEvent: (@Sendable (RequestEvent) -> Void)?
 
     init(onEvent: (@Sendable (RequestEvent) -> Void)? = nil) {
@@ -197,6 +199,190 @@ actor CWAClient {
                 timestamp: .now,
                 category: .radarEcho,
                 datasetCode: option.rawValue,
+                outcome: .failed,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            throw WeatherError.invalidResponse
+        }
+    }
+
+    func earthquakeReports(
+        key: String,
+        kind: EarthquakeKind,
+        bypassCache: Bool = false
+    ) async throws -> [EarthquakeReport] {
+        let now = Date.now
+        if let cached = earthquakeListCache[kind], !bypassCache,
+           (0..<EarthquakeKind.listCacheLifetime).contains(now.timeIntervalSince(cached.fetchedAt)) {
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .earthquake,
+                datasetCode: kind.rawValue,
+                outcome: .cacheHit,
+                durationMs: 0,
+                bytes: nil
+            ))
+            return cached.reports
+        }
+
+        let started = Date.now
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "opendata.cwa.gov.tw"
+        components.path = "/api/v1/rest/datastore/\(kind.rawValue)"
+        components.queryItems = [
+            URLQueryItem(name: "Authorization", value: key),
+            URLQueryItem(name: "limit", value: String(EarthquakeKind.listLimit))
+        ]
+        guard let url = components.url else { throw WeatherError.invalidResponse }
+
+        do {
+            var request = URLRequest(url: url)
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw WeatherError.invalidResponse }
+            switch http.statusCode {
+            case 200:
+                let reports = try EarthquakeParser.parseReports(from: data, kind: kind)
+                earthquakeListCache[kind] = (reports, .now)
+                let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+                onEvent?(RequestEvent(
+                    timestamp: .now,
+                    category: .earthquake,
+                    datasetCode: kind.rawValue,
+                    outcome: .success(statusCode: 200),
+                    durationMs: elapsedMs,
+                    bytes: data.count
+                ))
+                return reports
+            case 401, 403:
+                throw WeatherError.unauthorized
+            case 429:
+                throw WeatherError.rateLimited
+            default:
+                throw WeatherError.http(http.statusCode)
+            }
+        } catch let failure as WeatherError {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            let outcome: RequestEvent.Outcome = switch failure {
+            case .unauthorized: .httpError(statusCode: 401)
+            case .rateLimited: .httpError(statusCode: 429)
+            case .http(let code): .httpError(statusCode: code)
+            case .timeout: .timeout
+            case .offline: .offline
+            default: .failed
+            }
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .earthquake,
+                datasetCode: kind.rawValue,
+                outcome: outcome,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            throw failure
+        } catch let urlError as URLError {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            let isTimeout = urlError.code == .timedOut
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .earthquake,
+                datasetCode: kind.rawValue,
+                outcome: isTimeout ? .timeout : .offline,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            throw isTimeout ? WeatherError.timeout : WeatherError.offline
+        } catch {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .earthquake,
+                datasetCode: kind.rawValue,
+                outcome: .failed,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            throw WeatherError.invalidResponse
+        }
+    }
+
+    func earthquakeReportImage(
+        url: URL,
+        datasetCode: String,
+        bypassCache: Bool = false
+    ) async throws -> Data {
+        guard EarthquakeParser.isTrustedHost(url) else {
+            throw WeatherError.invalidResponse
+        }
+        if let cached = earthquakeImageCache[url], !bypassCache {
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .earthquake,
+                datasetCode: datasetCode,
+                outcome: .cacheHit,
+                durationMs: 0,
+                bytes: nil
+            ))
+            return cached
+        }
+
+        let started = Date.now
+        do {
+            var request = URLRequest(url: url)
+            request.setValue("image/*", forHTTPHeaderField: "Accept")
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw WeatherError.invalidResponse }
+            guard http.statusCode == 200, !data.isEmpty else {
+                throw WeatherError.http(http.statusCode)
+            }
+            earthquakeImageCache[url] = data
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .earthquake,
+                datasetCode: datasetCode,
+                outcome: .success(statusCode: 200),
+                durationMs: elapsedMs,
+                bytes: data.count
+            ))
+            return data
+        } catch let failure as WeatherError {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            let outcome: RequestEvent.Outcome = switch failure {
+            case .http(let code): .httpError(statusCode: code)
+            case .timeout: .timeout
+            case .offline: .offline
+            default: .failed
+            }
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .earthquake,
+                datasetCode: datasetCode,
+                outcome: outcome,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            throw failure
+        } catch let urlError as URLError {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            let isTimeout = urlError.code == .timedOut
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .earthquake,
+                datasetCode: datasetCode,
+                outcome: isTimeout ? .timeout : .offline,
+                durationMs: elapsedMs,
+                bytes: nil
+            ))
+            throw isTimeout ? WeatherError.timeout : WeatherError.offline
+        } catch {
+            let elapsedMs = Int((Date.now.timeIntervalSince(started) * 1_000).rounded())
+            onEvent?(RequestEvent(
+                timestamp: .now,
+                category: .earthquake,
+                datasetCode: datasetCode,
                 outcome: .failed,
                 durationMs: elapsedMs,
                 bytes: nil

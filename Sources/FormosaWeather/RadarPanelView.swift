@@ -83,16 +83,20 @@ struct ImageryViewport: Equatable, Sendable {
     }
 }
 
-private final class DecodedImageCache {
+final class DecodedImageCache {
     private var key: String?
     private var image: CGImage?
 
     func cgImage(for imagery: WeatherImagery) -> CGImage? {
         let nextKey = "\(imagery.option.rawValue)-\(imagery.date.timeIntervalSince1970)-\(imagery.imageData.count)"
+        return cgImage(forKey: nextKey, data: imagery.imageData)
+    }
+
+    func cgImage(forKey nextKey: String, data: Data) -> CGImage? {
         if key == nextKey, let image {
             return image
         }
-        guard let source = CGImageSourceCreateWithData(imagery.imageData as CFData, nil),
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             return nil
         }
@@ -102,7 +106,7 @@ private final class DecodedImageCache {
     }
 }
 
-private struct ImageryMagnifyMonitor: NSViewRepresentable {
+struct ImageryMagnifyMonitor: NSViewRepresentable {
     let onMagnify: (CGFloat, CGPoint) -> Void
 
     func makeNSView(context: Context) -> MagnifyHostView {

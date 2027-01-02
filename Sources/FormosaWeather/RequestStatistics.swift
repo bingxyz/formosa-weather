@@ -8,6 +8,7 @@ struct RequestEvent: Sendable, Equatable {
         case weeklyForecast
         case weatherAdvisory
         case radarEcho
+        case earthquake
 
         var id: String { rawValue }
 
@@ -19,6 +20,7 @@ struct RequestEvent: Sendable, Equatable {
             case .weeklyForecast: "七日預報"
             case .weatherAdvisory: "天氣特報"
             case .radarEcho: "氣象影像"
+            case .earthquake: "地震報告"
             }
         }
 
@@ -30,6 +32,7 @@ struct RequestEvent: Sendable, Equatable {
             case .weeklyForecast: "鄉鎮市區預報"
             case .weatherAdvisory: "W-C0033-002/004/005"
             case .radarEcho: "雷達 / 雨量 / 衛星"
+            case .earthquake: "E-A0015 / E-A0016"
             }
         }
 

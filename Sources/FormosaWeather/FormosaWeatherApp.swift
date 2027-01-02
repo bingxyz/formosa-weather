@@ -47,6 +47,9 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         sidePanelController.onRadarOpenChanged = { [weak self] isOpen in
             self?.model.isRadarPanelOpen = isOpen
         }
+        sidePanelController.onEarthquakeOpenChanged = { [weak self] isOpen in
+            self?.model.isEarthquakePanelOpen = isOpen
+        }
         sidePanelController.onDismissPopoverRequested = { [weak self] in
             self?.popover?.performClose(nil)
         }
@@ -54,6 +57,13 @@ final class WeatherAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             model: model,
             updateChecker: updateChecker,
             openSettings: { [weak self] in self?.showSettings() },
+            onToggleEarthquake: { [weak self] in
+                guard let self else { return }
+                self.sidePanelController.toggleEarthquake(
+                    anchorView: self.popover?.contentViewController?.view,
+                    model: self.model
+                )
+            },
             onToggleRadar: { [weak self] in
                 guard let self else { return }
                 self.sidePanelController.toggleRadar(
@@ -408,6 +418,7 @@ private struct WeatherPanel: View {
     @ObservedObject var model: WeatherModel
     @ObservedObject var updateChecker: UpdateChecker
     let openSettings: () -> Void
+    let onToggleEarthquake: () -> Void
     let onToggleRadar: () -> Void
     let onStationHover: (Bool, Observation) -> Void
     let onCloseSidePanel: () -> Void
@@ -542,6 +553,16 @@ private struct WeatherPanel: View {
                         .accessibilityLabel("正在更新")
                 }
                 if model.hasKey {
+                    Button(action: onToggleEarthquake) {
+                        Image(systemName: "waveform.path.ecg")
+                            .foregroundStyle(model.isEarthquakePanelOpen ? Color.accentColor : Color.primary)
+                    }
+                    .buttonStyle(.borderless)
+                    .hoverHighlight { hovering in
+                        setToolbarTooltip(hovering ? "地震報告" : nil, matching: "地震報告")
+                    }
+                    .accessibilityLabel("地震報告")
+
                     Button(action: onToggleRadar) {
                         Image(systemName: "dot.radiowaves.left.and.right")
                             .foregroundStyle(model.isRadarPanelOpen ? Color.accentColor : Color.primary)

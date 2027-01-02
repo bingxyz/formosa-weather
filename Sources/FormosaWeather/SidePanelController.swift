@@ -3,17 +3,24 @@ import SwiftUI
 
 @MainActor
 final class SidePanelController {
+    private enum PinnedPanel {
+        case radar
+        case earthquake
+    }
+
     private var panel: NSPanel?
     private var hostingController: NSHostingController<AnyView>?
     private var isTriggerHovered = false
     private var isPanelHovered = false
-    private(set) var isRadarPinned = false
+    private var pinnedPanel: PinnedPanel?
+    private var isPinned: Bool { pinnedPanel != nil }
     private var showTask: Task<Void, Never>?
     private var hideTask: Task<Void, Never>?
     private var pendingStation: StationPresentation?
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
     var onRadarOpenChanged: ((Bool) -> Void)?
+    var onEarthquakeOpenChanged: ((Bool) -> Void)?
     var onDismissPopoverRequested: (() -> Void)?
 
     private struct StationPresentation {
@@ -31,7 +38,7 @@ final class SidePanelController {
         usesCurrentLocation: Bool
     ) {
         isTriggerHovered = hovering
-        guard !isRadarPinned else { return }
+        guard !isPinned else { return }
 
         if hovering {
             guard let anchorView, anchorView.window != nil else { return }
@@ -50,7 +57,7 @@ final class SidePanelController {
                 showTask?.cancel()
                 showTask = Task { [weak self] in
                     try? await Task.sleep(for: .milliseconds(140))
-                    guard let self, !Task.isCancelled, !self.isRadarPinned, self.isTriggerHovered,
+                    guard let self, !Task.isCancelled, !self.isPinned, self.isTriggerHovered,
                           let presentation = self.pendingStation else {
                         return
                     }
@@ -65,17 +72,21 @@ final class SidePanelController {
     }
 
     func toggleRadar(anchorView: NSView?, model: WeatherModel) {
-        if isRadarPinned {
+        if pinnedPanel == .radar {
             closeImmediately()
             return
         }
         guard let anchorView, anchorView.window != nil else { return }
+        let wasEarthquake = pinnedPanel == .earthquake
         showTask?.cancel()
         showTask = nil
         hideTask?.cancel()
         hideTask = nil
         pendingStation = nil
-        isRadarPinned = true
+        pinnedPanel = .radar
+        if wasEarthquake {
+            onEarthquakeOpenChanged?(false)
+        }
         onRadarOpenChanged?(true)
         model.loadImagery()
 
@@ -89,11 +100,40 @@ final class SidePanelController {
         installOutsideClickMonitors()
     }
 
+    func toggleEarthquake(anchorView: NSView?, model: WeatherModel) {
+        if pinnedPanel == .earthquake {
+            closeImmediately()
+            return
+        }
+        guard let anchorView, anchorView.window != nil else { return }
+        let wasRadar = pinnedPanel == .radar
+        showTask?.cancel()
+        showTask = nil
+        hideTask?.cancel()
+        hideTask = nil
+        pendingStation = nil
+        pinnedPanel = .earthquake
+        if wasRadar {
+            onRadarOpenChanged?(false)
+        }
+        onEarthquakeOpenChanged?(true)
+        model.loadEarthquakes()
+
+        let content = AnyView(
+            EarthquakePanelView(model: model, onClose: { [weak self] in
+                self?.closeImmediately()
+            })
+            .frame(width: 360)
+        )
+        present(content: content, width: 360, anchorView: anchorView)
+        installOutsideClickMonitors()
+    }
+
     func closeImmediately() {
-        let wasRadarPinned = isRadarPinned
+        let previousPinned = pinnedPanel
         isTriggerHovered = false
         isPanelHovered = false
-        isRadarPinned = false
+        pinnedPanel = nil
         showTask?.cancel()
         showTask = nil
         hideTask?.cancel()
@@ -101,8 +141,10 @@ final class SidePanelController {
         pendingStation = nil
         removeOutsideClickMonitors()
         detachAndHidePanel()
-        if wasRadarPinned {
+        if previousPinned == .radar {
             onRadarOpenChanged?(false)
+        } else if previousPinned == .earthquake {
+            onEarthquakeOpenChanged?(false)
         }
     }
 
@@ -110,13 +152,13 @@ final class SidePanelController {
         removeOutsideClickMonitors()
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isRadarPinned else { return }
+                guard let self, self.isPinned else { return }
                 self.closeImmediately()
                 self.onDismissPopoverRequested?()
             }
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == 53, let self, self.isRadarPinned {
+            if event.keyCode == 53, let self, self.isPinned {
                 self.closeImmediately()
                 return nil
             }
@@ -144,7 +186,7 @@ final class SidePanelController {
 
     private func setPanelHovered(_ hovering: Bool) {
         isPanelHovered = hovering
-        guard !isRadarPinned else { return }
+        guard !isPinned else { return }
         if hovering {
             hideTask?.cancel()
             hideTask = nil
@@ -154,11 +196,11 @@ final class SidePanelController {
     }
 
     private func scheduleHideIfNeeded() {
-        guard !isRadarPinned, !isTriggerHovered, !isPanelHovered else { return }
+        guard !isPinned, !isTriggerHovered, !isPanelHovered else { return }
         hideTask?.cancel()
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(220))
-            guard let self, !Task.isCancelled, !self.isRadarPinned,
+            guard let self, !Task.isCancelled, !self.isPinned,
                   !self.isTriggerHovered, !self.isPanelHovered else { return }
             self.detachAndHidePanel()
         }
