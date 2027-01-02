@@ -24,7 +24,7 @@ App 啟動時以非互動方式讀取自己建立的 `tw.formosa-weather.app.cwa
 | 臺北（中正區） | `466920` | 1.56 km | 12.6 °C | 12.7 °C |
 | 臺灣大學（大安區） | `A0A010` | 2.03 km | 12.5 °C | 12.6 °C |
 
-每筆測站記錄內，名稱與站碼是 `StationName`、`StationId`，觀測時間是 `ObsTime.DateTime`，實測氣溫是 `WeatherElement.AirTemperature`，座標取自 `GeoInfo.Coordinates[]` 中 `CoordinateName` 為 `WGS84` 的項目。本次大安森林站 14:30 同筆資料還有陰、相對濕度 64%、風速 0.5 m/s。逐時資料中的永和站氣溫回傳字串 `"-99"`，依資料標準視為缺值。
+每筆測站記錄內，名稱與站碼是 `StationName`、`StationId`，觀測時間是 `ObsTime.DateTime`，實測氣溫是 `WeatherElement.AirTemperature`，座標取自 `GeoInfo.Coordinates[]` 中 `CoordinateName` 為 `WGS84` 的項目。本次大安森林站 14:30 同筆資料還有陰、相對濕度 64%、風速 0.5 m/s。App 另從同筆回應解析 `WindDirection`（無風時隱藏方位）、`GustInfo.PeakGustSpeed`、`Now.Precipitation`（支援數值與雨跡 `T`，僅有降雨時顯示）、`DailyExtreme`（當日實測最高／最低溫與發生時間）及 `UVIndex`（僅於大於 0 時顯示與分級）。逐時資料中的永和站氣溫回傳字串 `"-99"`，依資料標準視為缺值；其他欄位的 `-99`、`-98`、`X` 或越界值亦一律視為缺值。
 
 ### 大安區短期預報
 

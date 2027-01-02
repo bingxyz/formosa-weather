@@ -1,6 +1,23 @@
 import Foundation
 
 struct Observation: Sendable {
+    struct TemperatureExtreme: Sendable, Equatable {
+        let temperature: Double
+        let occurredAt: Date?
+    }
+
+    enum Precipitation: Sendable, Equatable {
+        case amount(Double)
+        case trace
+
+        var hasRainfall: Bool {
+            switch self {
+            case .amount(let mm): mm > 0
+            case .trace: true
+            }
+        }
+    }
+
     let stationID: String
     let stationName: String
     let date: Date
@@ -9,7 +26,47 @@ struct Observation: Sendable {
     let weather: String?
     let humidity: Double?
     let windSpeed: Double?
+    let windDirection: Double?
+    let gustSpeed: Double?
+    let precipitation: Precipitation?
+    let dailyHigh: TemperatureExtreme?
+    let dailyLow: TemperatureExtreme?
+    let uvIndex: Double?
     let dataset: ObservationDataset
+
+    init(
+        stationID: String,
+        stationName: String,
+        date: Date,
+        distance: Double,
+        temperature: Double,
+        weather: String?,
+        humidity: Double?,
+        windSpeed: Double?,
+        windDirection: Double? = nil,
+        gustSpeed: Double? = nil,
+        precipitation: Precipitation? = nil,
+        dailyHigh: TemperatureExtreme? = nil,
+        dailyLow: TemperatureExtreme? = nil,
+        uvIndex: Double? = nil,
+        dataset: ObservationDataset
+    ) {
+        self.stationID = stationID
+        self.stationName = stationName
+        self.date = date
+        self.distance = distance
+        self.temperature = temperature
+        self.weather = weather
+        self.humidity = humidity
+        self.windSpeed = windSpeed
+        self.windDirection = windDirection
+        self.gustSpeed = gustSpeed
+        self.precipitation = precipitation
+        self.dailyHigh = dailyHigh
+        self.dailyLow = dailyLow
+        self.uvIndex = uvIndex
+        self.dataset = dataset
+    }
 
     var symbol: String { WeatherSymbol.name(for: weather) }
 
@@ -31,6 +88,28 @@ struct Observation: Sendable {
         guard let humidity, let windSpeed, (0...100).contains(humidity), windSpeed >= 0 else { return nil }
         let vaporPressure = (humidity / 100.0) * 6.105 * exp((17.27 * temperature) / (237.7 + temperature))
         return temperature + 0.33 * vaporPressure - 0.70 * windSpeed - 4.00
+    }
+
+    /// 8-point compass direction in Traditional Chinese when wind is measurable.
+    var windDirectionLabel: String? {
+        guard let windDirection, (0...360).contains(windDirection) else { return nil }
+        if let windSpeed, windSpeed <= 0 { return nil }
+        let normalized = (windDirection.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+        let directions = ["北", "東北", "東", "東南", "南", "西南", "西", "西北"]
+        let index = Int((normalized + 22.5) / 45.0) % directions.count
+        return directions[index]
+    }
+
+    /// CWA UV exposure level description.
+    var uvLevel: String? {
+        guard let uvIndex, uvIndex >= 0 else { return nil }
+        switch uvIndex {
+        case ..<3: return "低量"
+        case ..<6: return "中量"
+        case ..<8: return "高量"
+        case ..<11: return "過量"
+        default: return "危險"
+        }
     }
 }
 

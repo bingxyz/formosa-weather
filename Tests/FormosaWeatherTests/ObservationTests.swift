@@ -66,6 +66,105 @@ struct ObservationTests {
         #expect(missingWind.apparentTemperature == nil)
     }
 
+    @Test func parsesExtendedStationMetricsAndFiltersSentinels() throws {
+        let richStation: [String: Any] = [
+            "StationId": "466920",
+            "StationName": "臺北",
+            "ObsTime": ["DateTime": "2027-01-01T14:25:00+08:00"],
+            "GeoInfo": ["Coordinates": [[
+                "CoordinateName": "WGS84", "StationLatitude": 25.03, "StationLongitude": 121.526401
+            ]]],
+            "WeatherElement": [
+                "AirTemperature": 18.4,
+                "Weather": "多雲有雨",
+                "RelativeHumidity": 82,
+                "WindSpeed": 3.5,
+                "WindDirection": 45,
+                "GustInfo": ["PeakGustSpeed": 8.2],
+                "Now": ["Precipitation": 12.5],
+                "DailyExtreme": [
+                    "DailyHigh": [
+                        "TemperatureInfo": [
+                            "AirTemperature": 21.3,
+                            "Occurred_at": ["DateTime": "2027-01-01T12:10:00+08:00"]
+                        ]
+                    ],
+                    "DailyLow": [
+                        "TemperatureInfo": [
+                            "AirTemperature": 14.8,
+                            "Occurred_at": ["DateTime": "2027-01-01T05:20:00+08:00"]
+                        ]
+                    ]
+                ],
+                "UVIndex": 6.2
+            ]
+        ]
+
+        let observation = try parse([richStation])
+        #expect(observation.windDirection == 45)
+        #expect(observation.windDirectionLabel == "東北")
+        #expect(observation.gustSpeed == 8.2)
+        #expect(observation.precipitation == .amount(12.5))
+        #expect(observation.precipitation?.hasRainfall == true)
+        #expect(observation.dailyHigh?.temperature == 21.3)
+        #expect(observation.dailyHigh?.occurredAt != nil)
+        #expect(observation.dailyLow?.temperature == 14.8)
+        #expect(observation.uvIndex == 6.2)
+        #expect(observation.uvLevel == "高量")
+
+        let traceAndSentinelStation: [String: Any] = [
+            "StationId": "466920",
+            "StationName": "臺北",
+            "ObsTime": ["DateTime": "2027-01-01T14:25:00+08:00"],
+            "GeoInfo": ["Coordinates": [[
+                "CoordinateName": "WGS84", "StationLatitude": 25.03, "StationLongitude": 121.526401
+            ]]],
+            "WeatherElement": [
+                "AirTemperature": 18.4,
+                "Weather": "陰",
+                "RelativeHumidity": 80,
+                "WindSpeed": 0,
+                "WindDirection": 90,
+                "GustInfo": ["PeakGustSpeed": -99],
+                "Now": ["Precipitation": "T"],
+                "DailyExtreme": [
+                    "DailyHigh": ["TemperatureInfo": ["AirTemperature": -99]],
+                    "DailyLow": ["TemperatureInfo": ["AirTemperature": -99]]
+                ],
+                "UVIndex": -99
+            ]
+        ]
+        let traceObservation = try parse([traceAndSentinelStation])
+        #expect(traceObservation.windDirectionLabel == nil) // calm wind hides direction
+        #expect(traceObservation.gustSpeed == nil)
+        #expect(traceObservation.precipitation == .trace)
+        #expect(traceObservation.precipitation?.hasRainfall == true)
+        #expect(traceObservation.dailyHigh == nil)
+        #expect(traceObservation.dailyLow == nil)
+        #expect(traceObservation.uvIndex == nil)
+    }
+
+    @Test func mapsWindDirectionAndUVLevels() {
+        func make(direction: Double?, speed: Double = 2.0, uv: Double? = nil) -> Observation {
+            Observation(
+                stationID: "1", stationName: "測試", date: now, distance: 100,
+                temperature: 20, weather: "晴", humidity: 50, windSpeed: speed,
+                windDirection: direction, uvIndex: uv, dataset: .tenMinute
+            )
+        }
+        #expect(make(direction: 0).windDirectionLabel == "北")
+        #expect(make(direction: 350).windDirectionLabel == "北")
+        #expect(make(direction: 90).windDirectionLabel == "東")
+        #expect(make(direction: 225).windDirectionLabel == "西南")
+        #expect(make(direction: 90, speed: 0).windDirectionLabel == nil)
+        #expect(make(direction: -99).windDirectionLabel == nil)
+        #expect(make(direction: nil, uv: 2).uvLevel == "低量")
+        #expect(make(direction: nil, uv: 5).uvLevel == "中量")
+        #expect(make(direction: nil, uv: 7).uvLevel == "高量")
+        #expect(make(direction: nil, uv: 9).uvLevel == "過量")
+        #expect(make(direction: nil, uv: 11).uvLevel == "危險")
+    }
+
     private func parse(
         _ stations: [[String: Any]], dataset: ObservationDataset = .tenMinute
     ) throws -> Observation {

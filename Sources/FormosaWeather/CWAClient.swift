@@ -133,11 +133,30 @@ actor CWAClient {
             guard distance <= WeatherRegion.maximumStationDistance else { return nil }
 
             let weather = elements.weather?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let parseDate: (String?) -> Date? = { value in
+                guard let value else { return nil }
+                return clock.date(from: value) ?? fractionalClock.date(from: value)
+            }
+            let parseExtreme: (ObservationResponse.ExtremeEntry?) -> Observation.TemperatureExtreme? = { entry in
+                guard let info = entry?.temperatureInfo,
+                      let value = info.temperature?.value,
+                      (-50...60).contains(value) else { return nil }
+                return Observation.TemperatureExtreme(
+                    temperature: value,
+                    occurredAt: parseDate(info.occurredAt?.date)
+                )
+            }
             let observation = Observation(
                 stationID: id, stationName: name, date: date, distance: distance,
                 temperature: temperature, weather: weather.flatMap { ["", "-99", "X", "-"].contains($0) ? nil : $0 },
                 humidity: elements.humidity?.value.flatMap { (0...100).contains($0) ? $0 : nil },
                 windSpeed: elements.windSpeed?.value.flatMap { $0 >= 0 ? $0 : nil },
+                windDirection: elements.windDirection?.value.flatMap { (0...360).contains($0) ? $0 : nil },
+                gustSpeed: elements.gustInfo?.peakGustSpeed?.value.flatMap { $0 >= 0 ? $0 : nil },
+                precipitation: elements.now?.precipitation?.value,
+                dailyHigh: parseExtreme(elements.dailyExtreme?.dailyHigh),
+                dailyLow: parseExtreme(elements.dailyExtreme?.dailyLow),
+                uvIndex: elements.uvIndex?.value.flatMap { (0...30).contains($0) ? $0 : nil },
                 dataset: dataset
             )
             return observation.isFresh(at: now) ? observation : nil
@@ -210,10 +229,68 @@ private struct ObservationResponse: Decodable {
         let weather: String?
         let humidity: FieldNumber?
         let windSpeed: FieldNumber?
+        let windDirection: FieldNumber?
+        let gustInfo: GustInfo?
+        let now: Now?
+        let dailyExtreme: DailyExtreme?
+        let uvIndex: FieldNumber?
 
         enum CodingKeys: String, CodingKey {
             case temperature = "AirTemperature", weather = "Weather"
             case humidity = "RelativeHumidity", windSpeed = "WindSpeed"
+            case windDirection = "WindDirection", gustInfo = "GustInfo"
+            case now = "Now", dailyExtreme = "DailyExtreme", uvIndex = "UVIndex"
+        }
+    }
+
+    struct GustInfo: Decodable {
+        let peakGustSpeed: FieldNumber?
+        enum CodingKeys: String, CodingKey { case peakGustSpeed = "PeakGustSpeed" }
+    }
+
+    struct Now: Decodable {
+        let precipitation: PrecipitationField?
+        enum CodingKeys: String, CodingKey { case precipitation = "Precipitation" }
+    }
+
+    struct DailyExtreme: Decodable {
+        let dailyHigh: ExtremeEntry?
+        let dailyLow: ExtremeEntry?
+        enum CodingKeys: String, CodingKey { case dailyHigh = "DailyHigh", dailyLow = "DailyLow" }
+    }
+
+    struct ExtremeEntry: Decodable {
+        let temperatureInfo: TemperatureInfo?
+        enum CodingKeys: String, CodingKey { case temperatureInfo = "TemperatureInfo" }
+    }
+
+    struct TemperatureInfo: Decodable {
+        let temperature: FieldNumber?
+        let occurredAt: Time?
+        enum CodingKeys: String, CodingKey {
+            case temperature = "AirTemperature", occurredAt = "Occurred_at"
+        }
+    }
+}
+
+private struct PrecipitationField: Decodable {
+    let value: Observation.Precipitation?
+
+    init(from decoder: Decoder) throws {
+        let field = try decoder.singleValueContainer()
+        if let number = try? field.decode(Double.self) {
+            value = number.isFinite && number >= 0 ? .amount(number) : nil
+        } else if let raw = try? field.decode(String.self) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.caseInsensitiveCompare("T") == .orderedSame {
+                value = .trace
+            } else if let number = Double(trimmed), number.isFinite, number >= 0 {
+                value = .amount(number)
+            } else {
+                value = nil
+            }
+        } else {
+            value = nil
         }
     }
 }

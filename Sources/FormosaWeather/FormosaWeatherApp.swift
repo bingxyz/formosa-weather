@@ -440,9 +440,15 @@ private struct WeatherPanel: View {
                     WeatherSymbolImage(symbol: observation.symbol, size: 32)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(current ? "測站實測" : "上次實測 · 資料可能已過期")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(current ? "測站實測" : "上次實測 · 資料可能已過期")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 4)
+                            if observation.dailyHigh != nil || observation.dailyLow != nil {
+                                dailyExtremeView(observation)
+                            }
+                        }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text("\(observation.temperature.formatted(.number.precision(.fractionLength(1)))) °C")
                                 .font(.system(.title, design: .rounded, weight: .medium))
@@ -450,11 +456,11 @@ private struct WeatherPanel: View {
                                 .fixedSize()
                             Text(observation.weather ?? "天氣現象無資料")
                                 .font(.subheadline)
+                                .lineLimit(1)
                         }
                     }
-                    Spacer(minLength: 0)
                 }
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Label(
                         observation.apparentTemperature.map {
                             "體感 \($0.formatted(.number.precision(.fractionLength(1))))°"
@@ -473,26 +479,173 @@ private struct WeatherPanel: View {
                         observation.humidity.map { "\($0.formatted())%" } ?? "濕度無資料",
                         systemImage: "humidity"
                     )
+                    .monospacedDigit()
                     .accessibilityLabel("相對濕度")
                     .accessibilityValue(observation.humidity.map { "\($0.formatted())%" } ?? "無資料")
-                    Label(
-                        observation.windSpeed.map { "\($0.formatted()) m/s" } ?? "風速無資料",
-                        systemImage: "wind"
-                    )
-                    .accessibilityLabel("風速")
-                    .accessibilityValue(observation.windSpeed.map { "\($0.formatted()) 公尺每秒" } ?? "無資料")
+                    Label(windLabel(observation), systemImage: "wind")
+                        .monospacedDigit()
+                        .help(windHelp(observation))
+                        .accessibilityLabel("風向與風速")
+                        .accessibilityValue(windAccessibilityValue(observation))
                 }
                 .font(.callout)
-                VStack(alignment: .leading, spacing: 1) {
+
+                let showsRain = observation.precipitation?.hasRainfall == true
+                let showsUV = (observation.uvIndex ?? 0) > 0
+                VStack(alignment: .leading, spacing: 2) {
                     let kilometers = (observation.distance / 1_000).formatted(.number.precision(.fractionLength(1)))
                     let reference = model.usesCurrentLocation ? "目前位置" : "\(model.region.district)代表點"
                     Text("\(observation.stationName)站 · 距\(reference) \(kilometers) 公里")
-                    Text("觀測於 \(observationTime(observation.date))")
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("觀測於 \(observationTime(observation.date))")
+                        Spacer(minLength: 4)
+                        if showsUV, let uv = observation.uvIndex {
+                            HStack(spacing: 3) {
+                                Image(systemName: "sun.max.fill")
+                                    .foregroundStyle(uvColor(uv))
+                                Text(uvText(uv, level: observation.uvLevel))
+                                    .monospacedDigit()
+                            }
+                            .help("測站即時紫外線指數")
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("紫外線指數")
+                            .accessibilityValue(uvText(uv, level: observation.uvLevel))
+                        }
+                        if showsRain, let precipitation = observation.precipitation {
+                            HStack(spacing: 3) {
+                                Image(systemName: "cloud.rain.fill")
+                                    .foregroundStyle(.blue)
+                                Text("今日累積雨量")
+                                    .foregroundStyle(.secondary)
+                                Text(precipitationValueText(precipitation))
+                                    .foregroundStyle(.primary)
+                                    .monospacedDigit()
+                            }
+                            .help("該測站今日 00:00 起累積降水量")
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("今日累積雨量")
+                            .accessibilityValue(precipitationAccessibilityValue(precipitation))
+                        }
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func dailyExtremeView(_ observation: Observation) -> some View {
+        HStack(spacing: 6) {
+            if let high = observation.dailyHigh {
+                Text("↑ \(high.temperature.formatted(.number.precision(.fractionLength(1))))°")
+                    .foregroundStyle(.primary.opacity(0.85))
+            }
+            if let low = observation.dailyLow {
+                Text("↓ \(low.temperature.formatted(.number.precision(.fractionLength(1))))°")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .fixedSize()
+        .help(dailyExtremeHelp(observation))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("今日測站實測極值")
+        .accessibilityValue(dailyExtremeHelp(observation))
+    }
+
+    private func dailyExtremeHelp(_ observation: Observation) -> String {
+        var parts: [String] = []
+        if let high = observation.dailyHigh {
+            let value = high.temperature.formatted(.number.precision(.fractionLength(1)))
+            if let time = high.occurredAt {
+                parts.append("最高 \(value)°C（\(shortClockTime(time))）")
+            } else {
+                parts.append("最高 \(value)°C")
+            }
+        }
+        if let low = observation.dailyLow {
+            let value = low.temperature.formatted(.number.precision(.fractionLength(1)))
+            if let time = low.occurredAt {
+                parts.append("最低 \(value)°C（\(shortClockTime(time))）")
+            } else {
+                parts.append("最低 \(value)°C")
+            }
+        }
+        return "今日實測：" + parts.joined(separator: " · ")
+    }
+
+    private func windLabel(_ observation: Observation) -> String {
+        guard let speed = observation.windSpeed else { return "風速無資料" }
+        let formatted = "\(speed.formatted()) m/s"
+        if let direction = observation.windDirectionLabel {
+            return "\(direction) \(formatted)"
+        }
+        return formatted
+    }
+
+    private func windHelp(_ observation: Observation) -> String {
+        var parts: [String] = []
+        if let direction = observation.windDirectionLabel, let degrees = observation.windDirection {
+            parts.append("\(direction)風（\(Int(degrees.rounded()))°）")
+        }
+        if let gust = observation.gustSpeed, gust > 0 {
+            parts.append("最大陣風 \(gust.formatted()) m/s")
+        }
+        return parts.isEmpty ? "測站實測風速" : parts.joined(separator: " · ")
+    }
+
+    private func windAccessibilityValue(_ observation: Observation) -> String {
+        guard let speed = observation.windSpeed else { return "無資料" }
+        let speedText = "\(speed.formatted()) 公尺每秒"
+        if let direction = observation.windDirectionLabel {
+            return "\(direction)風 \(speedText)"
+        }
+        return speedText
+    }
+
+    private func precipitationValueText(_ precipitation: Observation.Precipitation) -> String {
+        switch precipitation {
+        case .amount(let mm):
+            "\(mm.formatted(.number.precision(.fractionLength(0...1)))) mm"
+        case .trace:
+            "微量"
+        }
+    }
+
+    private func precipitationAccessibilityValue(_ precipitation: Observation.Precipitation) -> String {
+        switch precipitation {
+        case .amount(let mm):
+            "\(mm.formatted(.number.precision(.fractionLength(0...1)))) 毫米"
+        case .trace:
+            "微量雨跡"
+        }
+    }
+
+    private func uvText(_ uv: Double, level: String?) -> String {
+        let value = uv.formatted(.number.precision(.fractionLength(0...1)))
+        if let level {
+            return "UV \(value) \(level)"
+        }
+        return "UV \(value)"
+    }
+
+    private func uvColor(_ uv: Double) -> Color {
+        switch uv {
+        case ..<3: .green
+        case ..<6: .yellow
+        case ..<8: .orange
+        case ..<11: .red
+        default: .purple
+        }
+    }
+
+    private func shortClockTime(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_TW")
+        formatter.timeZone = TimeZone(identifier: "Asia/Taipei")
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
     }
 
     private func observationTime(_ date: Date) -> String {
