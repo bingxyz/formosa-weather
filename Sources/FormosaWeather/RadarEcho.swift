@@ -62,8 +62,8 @@ enum WeatherImageryOption: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .radarLocal: "臺灣鄰近"
         case .radarWide: "較大範圍"
-        case .rainfallFine: "小間距"
-        case .rainfallCoarse: "大間距"
+        case .rainfallFine: "一般色階"
+        case .rainfallCoarse: "豪雨色階"
         case .satelliteTaiwan: "臺灣"
         case .satelliteEastAsia: "東亞"
         }
